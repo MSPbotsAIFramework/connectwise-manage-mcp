@@ -26,6 +26,7 @@ from ._common import (
     list_result,
     paging,
     patch_ops,
+    quote,
     ref,
     run,
     seg,
@@ -88,6 +89,23 @@ async def notes_with_children(
     return result
 
 
+async def member_id(client: CWClient, identifier: str) -> int:
+    """Resolve an active member identifier to its id; unknown identifiers raise before any write (PRD-22612)."""
+    rows, _ = await client.get_page(
+        "/system/members",
+        {
+            "conditions": f"identifier = {quote(identifier)} and inactiveFlag = false",
+            "fields": "id,identifier",
+            "pageSize": 1,
+        },
+    )
+    if not rows or not isinstance(rows[0], dict) or rows[0].get("id") is None:
+        raise ToolInputError(
+            f'No active ConnectWise member with identifier "{identifier}". Check it with cw_search_members.'
+        )
+    return int(rows[0]["id"])
+
+
 def register(mcp: FastMCP, settings: Settings) -> None:
     add_search(
         mcp,
@@ -114,7 +132,8 @@ def register(mcp: FastMCP, settings: Settings) -> None:
             "Create a new service ticket. Set parentTicketId to create it as a child of another ticket. "
             "Look up board, status, priority and type IDs with cw_list_boards, cw_list_statuses, "
             "cw_list_priorities and cw_list_ticket_types (subtypes and items: cw_list_ticket_subtypes, "
-            "cw_list_ticket_items)."
+            "cw_list_ticket_items). Set owner to a ConnectWise member identifier (e.g. jsmith) to assign the "
+            "ticket on create; an unknown identifier is rejected and no ticket is created."
         ),
         annotations=CREATE,
         structured_output=False,
@@ -134,10 +153,21 @@ def register(mcp: FastMCP, settings: Settings) -> None:
             int | None,
             Field(description="Parent ticket ID; the new ticket becomes its child. Omit to leave unparented."),
         ] = None,
+        owner: Annotated[
+            str | None,
+            Field(
+                description="ConnectWise member identifier of the ticket owner, e.g. jsmith. "
+                "Look up identifiers with cw_search_members. Omit to leave the ticket unassigned."
+            ),
+        ] = None,
     ) -> str:
         async def handler(client: CWClient):
             if not summary.strip():
                 raise ToolInputError("summary must not be empty.")
+            if owner is not None and not owner.strip():
+                raise ToolInputError("owner must not be empty; omit it to leave the ticket unassigned.")
+            # PRD-22612: resolve the owner first so an unknown member never yields an unassigned ticket.
+            owner_id = await member_id(client, owner.strip()) if owner is not None else None
             payload = body(
                 summary=summary,
                 board=ref(boardId),
@@ -148,6 +178,7 @@ def register(mcp: FastMCP, settings: Settings) -> None:
                 type=ref(typeId),
                 subType=ref(subTypeId),
                 item=ref(itemId),
+                owner=ref(owner_id),
                 initialDescription=initialDescription,
                 parentTicketId=int(seg(parentTicketId)) if parentTicketId is not None else None,
             )

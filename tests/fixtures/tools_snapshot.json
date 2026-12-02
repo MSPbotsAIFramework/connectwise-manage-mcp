@@ -238,6 +238,7 @@
    "contactId",
    "initialDescription",
    "itemId",
+   "owner",
    "parentTicketId",
    "priorityId",
    "statusId",

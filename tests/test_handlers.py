@@ -152,6 +152,65 @@ async def test_create_ticket_uses_references(call):
 
 
 @respx.mock
+async def test_create_ticket_resolves_owner(call):
+    members = respx.get(f"{BASE}/system/members").mock(
+        return_value=httpx.Response(200, json=[{"id": 42, "identifier": "jsmith"}])
+    )
+    route = respx.post(f"{BASE}/service/tickets").mock(
+        return_value=httpx.Response(201, json={"id": 77, "owner": {"id": 42, "identifier": "jsmith"}})
+    )
+    out = await call("cw_create_ticket", summary="VPN down", boardId=1, owner="jsmith")
+    assert params(members)["conditions"] == 'identifier = "jsmith" and inactiveFlag = false'
+    assert sent(route) == {"summary": "VPN down", "board": {"id": 1}, "owner": {"id": 42}}
+    assert out["owner"]["identifier"] == "jsmith"
+
+
+@respx.mock
+async def test_create_ticket_without_owner_makes_no_lookup(call):
+    members = respx.get(f"{BASE}/system/members").mock(return_value=httpx.Response(200, json=[]))
+    route = respx.post(f"{BASE}/service/tickets").mock(return_value=httpx.Response(201, json={"id": 77}))
+    await call("cw_create_ticket", summary="VPN down")
+    assert members.call_count == 0
+    assert "owner" not in sent(route)
+
+
+@respx.mock
+async def test_create_ticket_unknown_owner_names_identifier(call):
+    respx.get(f"{BASE}/system/members").mock(return_value=httpx.Response(200, json=[]))
+    route = respx.post(f"{BASE}/service/tickets").mock(return_value=httpx.Response(201, json={"id": 77}))
+    out = await call("cw_create_ticket", summary="VPN down", owner="nobody")
+    assert out["error"]["code"] == "invalid_argument"
+    assert "nobody" in out["error"]["message"]
+    assert route.call_count == 0
+
+
+@pytest.mark.parametrize("blank", ["", "   "])
+@respx.mock
+async def test_create_ticket_blank_owner_rejected(call, blank):
+    members = respx.get(f"{BASE}/system/members").mock(return_value=httpx.Response(200, json=[]))
+    route = respx.post(f"{BASE}/service/tickets").mock(return_value=httpx.Response(201, json={"id": 77}))
+    out = await call("cw_create_ticket", summary="VPN down", owner=blank)
+    assert out["error"]["code"] == "invalid_argument"
+    assert members.call_count == 0 and route.call_count == 0
+
+
+@respx.mock
+async def test_create_ticket_owner_lookup_failure_creates_nothing(call):
+    respx.get(f"{BASE}/system/members").mock(return_value=httpx.Response(403, json={"message": "denied"}))
+    route = respx.post(f"{BASE}/service/tickets").mock(return_value=httpx.Response(201, json={"id": 77}))
+    out = await call("cw_create_ticket", summary="VPN down", owner="jsmith")
+    assert out["error"]["code"] == "unauthorized"
+    assert route.call_count == 0
+
+
+@respx.mock
+async def test_create_ticket_owner_is_escaped_in_conditions(call):
+    members = respx.get(f"{BASE}/system/members").mock(return_value=httpx.Response(200, json=[]))
+    await call("cw_create_ticket", summary="VPN down", owner='a"b')
+    assert params(members)["conditions"] == 'identifier = "a\\"b" and inactiveFlag = false'
+
+
+@respx.mock
 async def test_update_ticket_sends_json_patch(call):
     route = respx.patch(f"{BASE}/service/tickets/5").mock(return_value=httpx.Response(200, json={"id": 5}))
     await call("cw_update_ticket", id=5, operations=[{"op": "replace", "path": "status/id", "value": 9}])

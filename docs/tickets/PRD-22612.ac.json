@@ -1,0 +1,162 @@
+[
+  {
+    "id": "TC-CWT-001",
+    "ac": "AC1",
+    "dw": "DW1",
+    "text": "Given an active member jsmith, when cw_create_ticket is called with owner=jsmith, then the member is looked up by identifier and the ticket is created with owner {id: <member id>}.",
+    "type": "auto",
+    "precond": "Mocked ConnectWise API (respx); no real account",
+    "steps": [
+      "Given an active member jsmith, when cw_create_ticket is called with owner=jsmith, then the member is looked up by identifier and the ticket is created with owner {id: <member id>}."
+    ],
+    "expect": "Given an active member jsmith, when cw_create_ticket is called with owner=jsmith, then the member is looked up by identifier and the ticket is created with owner {id: <member id>}.",
+    "priority": "P1",
+    "data": "respx-mocked ConnectWise",
+    "data_ready": true,
+    "tests": [
+      "tests/test_handlers.py::test_create_ticket_resolves_owner"
+    ],
+    "result": "pass",
+    "evidence": "uv run pytest -q @ d020b59: tests/test_handlers.py::test_create_ticket_resolves_owner PASSED (full suite 104 passed)."
+  },
+  {
+    "id": "TC-CWT-002",
+    "ac": "AC2",
+    "dw": "DW2",
+    "text": "Given no owner argument, when cw_create_ticket is called, then no /system/members request is made and the POST body has no owner key.",
+    "type": "auto",
+    "precond": "Mocked ConnectWise API (respx); no real account",
+    "steps": [
+      "Given no owner argument, when cw_create_ticket is called, then no /system/members request is made and the POST body has no owner key."
+    ],
+    "expect": "Given no owner argument, when cw_create_ticket is called, then no /system/members request is made and the POST body has no owner key.",
+    "priority": "P1",
+    "data": "respx-mocked ConnectWise",
+    "data_ready": true,
+    "tests": [
+      "tests/test_handlers.py::test_create_ticket_without_owner_makes_no_lookup"
+    ],
+    "result": "pass",
+    "evidence": "uv run pytest -q @ d020b59: tests/test_handlers.py::test_create_ticket_without_owner_makes_no_lookup PASSED (full suite 104 passed)."
+  },
+  {
+    "id": "TC-CWT-003",
+    "ac": "AC3",
+    "dw": "DW3",
+    "text": "Given an identifier with no active member, when cw_create_ticket is called with it, then the result is invalid_argument whose message contains the identifier and no POST to /service/tickets is made.",
+    "type": "auto",
+    "precond": "Mocked ConnectWise API (respx); no real account",
+    "steps": [
+      "Given an identifier with no active member, when cw_create_ticket is called with it, then the result is invalid_argument whose message contains the identifier and no POST to /service/tickets is made."
+    ],
+    "expect": "Given an identifier with no active member, when cw_create_ticket is called with it, then the result is invalid_argument whose message contains the identifier and no POST to /service/tickets is made.",
+    "priority": "P1",
+    "data": "respx-mocked ConnectWise",
+    "data_ready": true,
+    "tests": [
+      "tests/test_handlers.py::test_create_ticket_unknown_owner_names_identifier"
+    ],
+    "result": "pass",
+    "evidence": "uv run pytest -q @ d020b59: tests/test_handlers.py::test_create_ticket_unknown_owner_names_identifier PASSED (full suite 104 passed)."
+  },
+  {
+    "id": "TC-CWT-004",
+    "ac": "AC4",
+    "dw": "DW3",
+    "text": "Given owner is empty or whitespace, when cw_create_ticket is called, then it returns invalid_argument and makes no HTTP call.",
+    "type": "auto",
+    "precond": "Mocked ConnectWise API (respx); no real account",
+    "steps": [
+      "Given owner is empty or whitespace, when cw_create_ticket is called, then it returns invalid_argument and makes no HTTP call."
+    ],
+    "expect": "Given owner is empty or whitespace, when cw_create_ticket is called, then it returns invalid_argument and makes no HTTP call.",
+    "priority": "P1",
+    "data": "respx-mocked ConnectWise",
+    "data_ready": true,
+    "tests": [
+      "tests/test_handlers.py::test_create_ticket_blank_owner_rejected"
+    ],
+    "result": "pass",
+    "evidence": "uv run pytest -q @ d020b59: tests/test_handlers.py::test_create_ticket_blank_owner_rejected PASSED (full suite 104 passed)."
+  },
+  {
+    "id": "TC-CWT-005",
+    "ac": "AC5",
+    "dw": "DW3",
+    "text": "Given the member lookup returns 403, when cw_create_ticket is called with an owner, then the unauthorized envelope is returned and no ticket is created.",
+    "type": "auto",
+    "precond": "Mocked ConnectWise API (respx); no real account",
+    "steps": [
+      "Given the member lookup returns 403, when cw_create_ticket is called with an owner, then the unauthorized envelope is returned and no ticket is created."
+    ],
+    "expect": "Given the member lookup returns 403, when cw_create_ticket is called with an owner, then the unauthorized envelope is returned and no ticket is created.",
+    "priority": "P1",
+    "data": "respx-mocked ConnectWise",
+    "data_ready": true,
+    "tests": [
+      "tests/test_handlers.py::test_create_ticket_owner_lookup_failure_creates_nothing"
+    ],
+    "result": "pass",
+    "evidence": "uv run pytest -q @ d020b59: tests/test_handlers.py::test_create_ticket_owner_lookup_failure_creates_nothing PASSED (full suite 104 passed)."
+  },
+  {
+    "id": "TC-CWT-006",
+    "ac": "AC3",
+    "dw": "DW3",
+    "text": "Given an owner containing a double quote, when cw_create_ticket is called, then the quote is escaped in the lookup conditions string.",
+    "type": "auto",
+    "precond": "Mocked ConnectWise API (respx); no real account",
+    "steps": [
+      "Given an owner containing a double quote, when cw_create_ticket is called, then the quote is escaped in the lookup conditions string."
+    ],
+    "expect": "Given an owner containing a double quote, when cw_create_ticket is called, then the quote is escaped in the lookup conditions string.",
+    "priority": "P1",
+    "data": "respx-mocked ConnectWise",
+    "data_ready": true,
+    "tests": [
+      "tests/test_handlers.py::test_create_ticket_owner_is_escaped_in_conditions"
+    ],
+    "result": "pass",
+    "evidence": "uv run pytest -q @ d020b59: tests/test_handlers.py::test_create_ticket_owner_is_escaped_in_conditions PASSED (full suite 104 passed)."
+  },
+  {
+    "id": "TC-CWT-007",
+    "ac": "AC6",
+    "dw": "DW2",
+    "text": "After the change tools/list keeps every existing tool and parameter and cw_create_ticket gains only the optional owner.",
+    "type": "auto",
+    "precond": "Mocked ConnectWise API (respx); no real account",
+    "steps": [
+      "After the change tools/list keeps every existing tool and parameter and cw_create_ticket gains only the optional owner."
+    ],
+    "expect": "After the change tools/list keeps every existing tool and parameter and cw_create_ticket gains only the optional owner.",
+    "priority": "P1",
+    "data": "respx-mocked ConnectWise",
+    "data_ready": true,
+    "tests": [
+      "tests/test_tools.py::test_tool_names_match_baseline",
+      "tests/test_tools.py::test_parameters_are_backward_compatible",
+      "tests/test_tools.py::test_snapshot"
+    ],
+    "result": "pass",
+    "evidence": "uv run pytest -q tests/test_tools.py @ d020b59: 8 passed (names/baseline/params/snapshot). Live: local server tools/list with placeholder X-CW-* headers -> 94 tools, cw_create_ticket has owner, required == ['summary']."
+  },
+  {
+    "id": "TC-CWT-008",
+    "ac": "AC1",
+    "dw": "DW1",
+    "text": "On a real ConnectWise Manage, create a ticket with owner=<active member identifier>, then open it in ConnectWise: the member is shown as owner. Repeat with a nonexistent identifier: an error naming it is returned and no new ticket exists.",
+    "type": "manual",
+    "precond": "Real ConnectWise Manage account with API member access and one active member",
+    "steps": [
+      "On a real ConnectWise Manage, create a ticket with owner=<active member identifier>, then open it in ConnectWise: the member is shown as owner. Repeat with a nonexistent identifier: an error naming it is returned and no new ticket exists."
+    ],
+    "expect": "On a real ConnectWise Manage, create a ticket with owner=<active member identifier>, then open it in ConnectWise: the member is shown as owner. Repeat with a nonexistent identifier: an error naming it is returned and no new ticket exists.",
+    "priority": "P1",
+    "data": "Real CW account, one active member identifier and one nonexistent identifier",
+    "data_ready": false,
+    "data_needs": "A real ConnectWise Manage test account and a known active member identifier",
+    "data_from": "MSPbots integrations team",
+    "result": "untested"
+  }
+]
