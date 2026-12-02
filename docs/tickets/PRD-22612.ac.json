@@ -16,7 +16,8 @@
     "tests": [
       "tests/test_handlers.py::test_create_ticket_resolves_owner"
     ],
-    "result": "untested"
+    "result": "pass",
+    "evidence": "uv run pytest -q @ d020b59: tests/test_handlers.py::test_create_ticket_resolves_owner PASSED (full suite 104 passed)."
   },
   {
     "id": "TC-CWT-002",
@@ -35,7 +36,8 @@
     "tests": [
       "tests/test_handlers.py::test_create_ticket_without_owner_makes_no_lookup"
     ],
-    "result": "untested"
+    "result": "pass",
+    "evidence": "uv run pytest -q @ d020b59: tests/test_handlers.py::test_create_ticket_without_owner_makes_no_lookup PASSED (full suite 104 passed)."
   },
   {
     "id": "TC-CWT-003",
@@ -54,7 +56,8 @@
     "tests": [
       "tests/test_handlers.py::test_create_ticket_unknown_owner_names_identifier"
     ],
-    "result": "untested"
+    "result": "pass",
+    "evidence": "uv run pytest -q @ d020b59: tests/test_handlers.py::test_create_ticket_unknown_owner_names_identifier PASSED (full suite 104 passed)."
   },
   {
     "id": "TC-CWT-004",
@@ -73,7 +76,8 @@
     "tests": [
       "tests/test_handlers.py::test_create_ticket_blank_owner_rejected"
     ],
-    "result": "untested"
+    "result": "pass",
+    "evidence": "uv run pytest -q @ d020b59: tests/test_handlers.py::test_create_ticket_blank_owner_rejected PASSED (full suite 104 passed)."
   },
   {
     "id": "TC-CWT-005",
@@ -92,7 +96,8 @@
     "tests": [
       "tests/test_handlers.py::test_create_ticket_owner_lookup_failure_creates_nothing"
     ],
-    "result": "untested"
+    "result": "pass",
+    "evidence": "uv run pytest -q @ d020b59: tests/test_handlers.py::test_create_ticket_owner_lookup_failure_creates_nothing PASSED (full suite 104 passed)."
   },
   {
     "id": "TC-CWT-006",
@@ -111,7 +116,8 @@
     "tests": [
       "tests/test_handlers.py::test_create_ticket_owner_is_escaped_in_conditions"
     ],
-    "result": "untested"
+    "result": "pass",
+    "evidence": "uv run pytest -q @ d020b59: tests/test_handlers.py::test_create_ticket_owner_is_escaped_in_conditions PASSED (full suite 104 passed)."
   },
   {
     "id": "TC-CWT-007",
@@ -132,7 +138,8 @@
       "tests/test_tools.py::test_parameters_are_backward_compatible",
       "tests/test_tools.py::test_snapshot"
     ],
-    "result": "untested"
+    "result": "pass",
+    "evidence": "uv run pytest -q tests/test_tools.py @ d020b59: 8 passed (names/baseline/params/snapshot). Live: local server tools/list with placeholder X-CW-* headers -> 94 tools, cw_create_ticket has owner, required == ['summary']."
   },
   {
     "id": "TC-CWT-008",
