@@ -175,6 +175,68 @@
   "data_ready": false,
   "data_needs": "An agent with hold_sound switched on and a ConnectWise test connection reachable from a phone line",
   "data_from": "MSPbots staff (dev or superadmin) switch hold_sound on; Gorman / CIO Landing contact for their agent",
-  "result": "untested"
+  "result": "untested",
+  "evidence": "Not run: needs a ConnectWise test connection on INT (and for 109 an agent with hold sound on and the owner go-ahead); data_ready false, see r2 Q4. Left untested, not changed."
+ },
+ {
+  "id": "TC-CWT-110",
+  "ac": "AC10",
+  "dw": "DW1",
+  "text": "Given any registered tool is called, then the timing log line carries that tool's own name (never '-') together with duration, ConnectWise request count and time, so lookups made by list and search tools can be told apart from the create.",
+  "type": "auto",
+  "precond": "Mocked ConnectWise API (respx); no real account",
+  "steps": [
+   "Given any registered tool is called, then the timing log line carries that tool's own name (never '-') together with duration, ConnectWise request count and time, so lookups made by list and search tools can be told apart from the create."
+  ],
+  "expect": "Given any registered tool is called, then the timing log line carries that tool's own name (never '-') together with duration, ConnectWise request count and time, so lookups made by list and search tools can be told apart from the create.",
+  "priority": "P1",
+  "data": "respx-mocked ConnectWise",
+  "data_ready": true,
+  "tests": [
+   "tests/test_handlers.py::test_every_tool_logs_its_name"
+  ],
+  "result": "pass",
+  "notes": "Rework r2, source: PM sign-off comment 1600390000247453 (implementation error).",
+  "evidence": "uv run pytest -q @ code commit 090e715: tests/test_handlers.py::test_every_tool_logs_its_name PASSED (full suite 115 passed); timing lines for cw_list_boards, cw_search_companies, cw_search_tickets carry their own names, none \"tool=-\", no argument values."
+ },
+ {
+  "id": "TC-CWT-111",
+  "ac": "AC11",
+  "dw": "DW1",
+  "text": "On INT, when one ticket is created through the ConnectWise connector (once with ids after the usual list lookups, once with names), then the timing log lines of that sequence are read and a breakdown (per tool: ms, cw_requests, cw_ms) is posted on the ClickUp card.",
+  "type": "manual",
+  "precond": "INT connector at or after the merge of PRD-22755 (connectwise-manage-mcp 29d289e); a ConnectWise test connection on INT",
+  "steps": [
+   "On INT, when one ticket is created through the ConnectWise connector (once with ids after the usual list lookups, once with names), then the timing log lines of that sequence are read and a breakdown (per tool: ms, cw_requests, cw_ms) is posted on the ClickUp card."
+  ],
+  "expect": "On INT, when one ticket is created through the ConnectWise connector (once with ids after the usual list lookups, once with names), then the timing log lines of that sequence are read and a breakdown (per tool: ms, cw_requests, cw_ms) is posted on the ClickUp card.",
+  "priority": "P1",
+  "data": "ConnectWise sandbox or test account connected to an INT tenant",
+  "data_ready": false,
+  "data_needs": "A ConnectWise test connection (company, contact, board) on an INT tenant, and read access to the INT connector log",
+  "data_from": "MSPbots staff who own the INT ConnectWise connector; CIO Landing contact for real run traces",
+  "result": "untested",
+  "notes": "Rework r2, source: PM sign-off comment 1600390000247453 (implementation error).",
+  "evidence": "Not run: needs a ConnectWise test connection on INT (and for 109 an agent with hold sound on and the owner go-ahead); data_ready false, see r2 Q4. Left untested, not changed."
+ },
+ {
+  "id": "TC-CWT-112",
+  "ac": "AC12",
+  "dw": "DW3",
+  "text": "On INT, when a ticket is created with the name parameters and another with the matching ids, then both tickets show the same board, status, priority, type, company, contact and summary in ConnectWise.",
+  "type": "manual",
+  "precond": "INT connector at or after 29d289e; a ConnectWise test connection on INT",
+  "steps": [
+   "On INT, when a ticket is created with the name parameters and another with the matching ids, then both tickets show the same board, status, priority, type, company, contact and summary in ConnectWise."
+  ],
+  "expect": "On INT, when a ticket is created with the name parameters and another with the matching ids, then both tickets show the same board, status, priority, type, company, contact and summary in ConnectWise.",
+  "priority": "P1",
+  "data": "ConnectWise sandbox or test account connected to an INT tenant",
+  "data_ready": false,
+  "data_needs": "Same ConnectWise test connection as TC-CWT-111",
+  "data_from": "MSPbots staff who own the INT ConnectWise connector",
+  "result": "untested",
+  "notes": "Rework r2, source: PM sign-off comment 1600390000247453 (implementation error).",
+  "evidence": "Not run: needs a ConnectWise test connection on INT (and for 109 an agent with hold sound on and the owner go-ahead); data_ready false, see r2 Q4. Left untested, not changed."
  }
 ]

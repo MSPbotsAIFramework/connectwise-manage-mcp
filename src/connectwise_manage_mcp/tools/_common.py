@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Shared plumbing for tool handlers."""
 
+import contextvars
 import copy
+import functools
 import logging
 import re
 import time
@@ -19,6 +21,32 @@ from ..config import REQUIRED_HEADERS, Settings
 from ..credentials import current
 
 log = logging.getLogger("connectwise_manage_mcp")
+
+# PRD-22755: name of the tool being served, set per call by NamedFastMCP so run() can log it.
+_tool_name: contextvars.ContextVar[str] = contextvars.ContextVar("cw_tool_name", default="-")
+
+
+class NamedFastMCP(FastMCP):
+    """FastMCP that records each registered tool's name for the duration of its call."""
+
+    def tool(self, name=None, *args, **kwargs):
+        register = super().tool(name, *args, **kwargs)
+
+        def decorator(fn):
+            tool_name = name or fn.__name__
+
+            @functools.wraps(fn)
+            async def named(*a, **kw):
+                token = _tool_name.set(tool_name)
+                try:
+                    return await fn(*a, **kw)
+                finally:
+                    _tool_name.reset(token)
+
+            return register(named)
+
+        return decorator
+
 
 DEFAULT_PAGE_SIZE = 25
 MAX_PAGE_SIZE = 200
@@ -62,7 +90,7 @@ class ToolInputError(ValueError):
 Handler = Callable[[CWClient], Awaitable[Any]]
 
 
-async def run(settings: Settings, handler: Handler, name: str = "-") -> str:
+async def run(settings: Settings, handler: Handler, name: str | None = None) -> str:
     """Execute ``handler`` with a client bound to this request's credentials.
 
     Always returns a string: the JSON result, or an error envelope. PRD-22755: logs one timing line per call
@@ -73,6 +101,7 @@ async def run(settings: Settings, handler: Handler, name: str = "-") -> str:
         return _json.error(
             "not_configured", f"No ConnectWise credentials. Send the headers: {', '.join(REQUIRED_HEADERS)}."
         )
+    name = name or _tool_name.get()
     started = time.monotonic()
     client: CWClient | None = None
     outcome = "ok"
