@@ -1,0 +1,163 @@
+[
+  {
+    "id": "TC-CWT-101",
+    "ac": "AC1",
+    "dw": "DW3",
+    "text": "Given a board, status, priority, type and company referenced by name, when cw_create_ticket is called with the names, then one ticket is created whose POST body carries the same board, status, priority, type and company ids as a call with the ids, and the other fields are unchanged.",
+    "type": "auto",
+    "precond": "Mocked ConnectWise API (respx); no real account",
+    "steps": [
+      "Given a board, status, priority, type and company referenced by name, when cw_create_ticket is called with the names, then one ticket is created whose POST body carries the same board, status, priority, type and company ids as a call with the ids, and the other fields are unchanged."
+    ],
+    "expect": "Given a board, status, priority, type and company referenced by name, when cw_create_ticket is called with the names, then one ticket is created whose POST body carries the same board, status, priority, type and company ids as a call with the ids, and the other fields are unchanged.",
+    "priority": "P1",
+    "data": "respx-mocked ConnectWise",
+    "data_ready": true,
+    "tests": [
+      "tests/test_handlers.py::test_create_ticket_resolves_names"
+    ]
+  },
+  {
+    "id": "TC-CWT-102",
+    "ac": "AC2",
+    "dw": "DW3",
+    "text": "Given ids only, when cw_create_ticket is called, then no lookup request is made and the POST body is identical to today.",
+    "type": "auto",
+    "precond": "Mocked ConnectWise API (respx); no real account",
+    "steps": [
+      "Given ids only, when cw_create_ticket is called, then no lookup request is made and the POST body is identical to today."
+    ],
+    "expect": "Given ids only, when cw_create_ticket is called, then no lookup request is made and the POST body is identical to today.",
+    "priority": "P1",
+    "data": "respx-mocked ConnectWise",
+    "data_ready": true,
+    "tests": [
+      "tests/test_handlers.py::test_create_ticket_ids_only_no_lookup"
+    ]
+  },
+  {
+    "id": "TC-CWT-103",
+    "ac": "AC3",
+    "dw": "DW3",
+    "text": "Given a name that matches no record, or two records, then the result is invalid_argument naming the field and value and no POST to /service/tickets is made.",
+    "type": "auto",
+    "precond": "Mocked ConnectWise API (respx); no real account",
+    "steps": [
+      "Given a name that matches no record, or two records, then the result is invalid_argument naming the field and value and no POST to /service/tickets is made."
+    ],
+    "expect": "Given a name that matches no record, or two records, then the result is invalid_argument naming the field and value and no POST to /service/tickets is made.",
+    "priority": "P1",
+    "data": "respx-mocked ConnectWise",
+    "data_ready": true,
+    "tests": [
+      "tests/test_handlers.py::test_create_ticket_name_no_match_or_ambiguous"
+    ]
+  },
+  {
+    "id": "TC-CWT-104",
+    "ac": "AC4",
+    "dw": "DW3",
+    "text": "Given both boardId and boardName, then the result is invalid_argument and no HTTP call is made.",
+    "type": "auto",
+    "precond": "Mocked ConnectWise API (respx); no real account",
+    "steps": [
+      "Given both boardId and boardName, then the result is invalid_argument and no HTTP call is made."
+    ],
+    "expect": "Given both boardId and boardName, then the result is invalid_argument and no HTTP call is made.",
+    "priority": "P1",
+    "data": "respx-mocked ConnectWise",
+    "data_ready": true,
+    "tests": [
+      "tests/test_handlers.py::test_create_ticket_id_and_name_rejected"
+    ]
+  },
+  {
+    "id": "TC-CWT-105",
+    "ac": "AC5",
+    "dw": "DW3",
+    "text": "Given statusName or typeName and no board, then the result is invalid_argument and no HTTP call is made.",
+    "type": "auto",
+    "precond": "Mocked ConnectWise API (respx); no real account",
+    "steps": [
+      "Given statusName or typeName and no board, then the result is invalid_argument and no HTTP call is made."
+    ],
+    "expect": "Given statusName or typeName and no board, then the result is invalid_argument and no HTTP call is made.",
+    "priority": "P1",
+    "data": "respx-mocked ConnectWise",
+    "data_ready": true,
+    "tests": [
+      "tests/test_handlers.py::test_create_ticket_status_name_needs_board"
+    ]
+  },
+  {
+    "id": "TC-CWT-106",
+    "ac": "AC6",
+    "dw": "DW2",
+    "text": "Given names for all five references, then the board, priority and company lookups are issued together, the status and type lookups start only after the board lookup finishes, and there are no other sequential rounds before the POST.",
+    "type": "auto",
+    "precond": "Mocked ConnectWise API (respx); no real account",
+    "steps": [
+      "Given names for all five references, then the board, priority and company lookups are issued together, the status and type lookups start only after the board lookup finishes, and there are no other sequential rounds before the POST."
+    ],
+    "expect": "Given names for all five references, then the board, priority and company lookups are issued together, the status and type lookups start only after the board lookup finishes, and there are no other sequential rounds before the POST.",
+    "priority": "P1",
+    "data": "respx-mocked ConnectWise",
+    "data_ready": true,
+    "tests": [
+      "tests/test_handlers.py::test_create_ticket_lookup_rounds"
+    ]
+  },
+  {
+    "id": "TC-CWT-107",
+    "ac": "AC7",
+    "dw": "DW1",
+    "text": "Given any tool call, then exactly one log line with the tool name, duration, ConnectWise request count and request time is written, and it contains no argument values and no credentials.",
+    "type": "auto",
+    "precond": "Mocked ConnectWise API (respx); no real account",
+    "steps": [
+      "Given any tool call, then exactly one log line with the tool name, duration, ConnectWise request count and request time is written, and it contains no argument values and no credentials."
+    ],
+    "expect": "Given any tool call, then exactly one log line with the tool name, duration, ConnectWise request count and request time is written, and it contains no argument values and no credentials.",
+    "priority": "P1",
+    "data": "respx-mocked ConnectWise",
+    "data_ready": true,
+    "tests": [
+      "tests/test_handlers.py::test_tool_call_timing_log_line"
+    ]
+  },
+  {
+    "id": "TC-CWT-108",
+    "ac": "AC8",
+    "dw": "DW3",
+    "text": "Given the previous tools baseline, then every existing tool and parameter is still present and cw_create_ticket gains only optional parameters.",
+    "type": "auto",
+    "precond": "Mocked ConnectWise API (respx); no real account",
+    "steps": [
+      "Given the previous tools baseline, then every existing tool and parameter is still present and cw_create_ticket gains only optional parameters."
+    ],
+    "expect": "Given the previous tools baseline, then every existing tool and parameter is still present and cw_create_ticket gains only optional parameters.",
+    "priority": "P1",
+    "data": "none",
+    "data_ready": true,
+    "tests": [
+      "tests/test_tools.py"
+    ]
+  },
+  {
+    "id": "TC-CWT-109",
+    "ac": "AC9",
+    "dw": "DW2",
+    "text": "On a test call to an agent whose hold sound is switched on, when the caller asks for a ticket to be created, then the caller hears hold audio or a holding line during the creation and the call.delegated duration_ms is lower than the same request before this change.",
+    "type": "manual",
+    "precond": "A phone line to an agent with a ConnectWise connector and configurable.twilio.hold_sound on; INT or production test tenant",
+    "steps": [
+      "On a test call to an agent whose hold sound is switched on, when the caller asks for a ticket to be created, then the caller hears hold audio or a holding line during the creation and the call.delegated duration_ms is lower than the same request before this change."
+    ],
+    "expect": "On a test call to an agent whose hold sound is switched on, when the caller asks for a ticket to be created, then the caller hears hold audio or a holding line during the creation and the call.delegated duration_ms is lower than the same request before this change.",
+    "priority": "P1",
+    "data": "CIO Landing or an equivalent test agent with hold_sound on, ConnectWise test account, one phone line",
+    "data_ready": false,
+    "data_needs": "An agent with hold_sound switched on and a ConnectWise test connection reachable from a phone line",
+    "data_from": "MSPbots staff (dev or superadmin) switch hold_sound on; Gorman / CIO Landing contact for their agent"
+  }
+]
