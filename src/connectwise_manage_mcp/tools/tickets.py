@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Service tickets, their notes and configuration associations."""
 
+import asyncio
 from typing import Annotated, Any, Literal
 
 from mcp.server.fastmcp import FastMCP
@@ -106,6 +107,54 @@ async def member_id(client: CWClient, identifier: str) -> int:
     return int(rows[0]["id"])
 
 
+_NAME_FIELDS = ("board", "status", "priority", "type", "company")
+
+
+async def _by_name(client: CWClient, field: str, path: str, name: str) -> int:
+    """One exact name match -> id; none or several raise before any write (PRD-22755)."""
+    rows, _ = await client.get_page(path, {"conditions": f"name = {quote(name)}", "fields": "id,name", "pageSize": 2})
+    rows = [r for r in rows if isinstance(r, dict) and r.get("id") is not None]
+    if not rows:
+        raise ToolInputError(f'No ConnectWise {field} named "{name}". Check it with the matching cw_list_* tool.')
+    if len(rows) > 1:
+        raise ToolInputError(f'More than one ConnectWise {field} is named "{name}". Pass {field}Id instead.')
+    return int(rows[0]["id"])
+
+
+async def resolve_refs(
+    client: CWClient, ids: dict[str, int | None], names: dict[str, str | None]
+) -> dict[str, int | None]:
+    """Turn ``<field>Name`` arguments into ids in at most two parallel rounds (PRD-22755).
+
+    Round 1: board, priority, company. Round 2: status and type, scoped to the board. The id/name
+    combinations are validated first, so a bad combination makes no request.
+    """
+    out = dict(ids)
+    for field in _NAME_FIELDS:
+        name = names.get(field)
+        if name is None:
+            continue
+        if ids.get(field) is not None:
+            raise ToolInputError(f"Give either {field}Id or {field}Name, not both.")
+        if not name.strip():
+            raise ToolInputError(f"{field}Name must not be empty.")
+    if (names.get("status") is not None or names.get("type") is not None) and (
+        ids.get("board") is None and names.get("board") is None
+    ):
+        needs = "statusName" if names.get("status") is not None else "typeName"
+        raise ToolInputError(f"{needs} needs a board: pass boardId or boardName.")
+
+    async def resolve(field: str, path: str) -> None:
+        out[field] = await _by_name(client, field, path, names[field].strip())
+
+    round1 = {"board": "/service/boards", "priority": "/service/priorities", "company": "/company/companies"}
+    await asyncio.gather(*(resolve(f, p) for f, p in round1.items() if names.get(f) is not None))
+    board = out.get("board")
+    round2 = {"status": f"/service/boards/{board}/statuses", "type": f"/service/boards/{board}/types"}
+    await asyncio.gather(*(resolve(f, p) for f, p in round2.items() if names.get(f) is not None))
+    return out
+
+
 def register(mcp: FastMCP, settings: Settings) -> None:
     add_search(
         mcp,
@@ -130,10 +179,11 @@ def register(mcp: FastMCP, settings: Settings) -> None:
         name="cw_create_ticket",
         description=(
             "Create a new service ticket. Set parentTicketId to create it as a child of another ticket. "
-            "Look up board, status, priority and type IDs with cw_list_boards, cw_list_statuses, "
-            "cw_list_priorities and cw_list_ticket_types (subtypes and items: cw_list_ticket_subtypes, "
-            "cw_list_ticket_items). Set owner to a ConnectWise member identifier (e.g. jsmith) to assign the "
-            "ticket on create; an unknown identifier is rejected and no ticket is created."
+            "Pass board, status, priority, type and company either as IDs (cw_list_boards, cw_list_statuses, "
+            "cw_list_priorities, cw_list_ticket_types, cw_search_companies) or as exact names "
+            "(boardName, statusName, priorityName, typeName, companyName), which saves the lookups; "
+            "not both for one field. Subtypes and items: cw_list_ticket_subtypes, cw_list_ticket_items. "
+            "Set owner to a member identifier (e.g. jsmith); an unknown one is rejected, no ticket is created."
         ),
         annotations=CREATE,
         structured_output=False,
@@ -160,22 +210,42 @@ def register(mcp: FastMCP, settings: Settings) -> None:
                 "Look up identifiers with cw_search_members. Omit to leave the ticket unassigned."
             ),
         ] = None,
+        boardName: Annotated[str | None, Field(description="Board name instead of boardId (exact match)")] = None,
+        statusName: Annotated[
+            str | None, Field(description="Status name instead of statusId (exact match on the board)")
+        ] = None,
+        priorityName: Annotated[str | None, Field(description="Priority name instead of priorityId")] = None,
+        typeName: Annotated[
+            str | None, Field(description="Type name instead of typeId (exact match on the board)")
+        ] = None,
+        companyName: Annotated[str | None, Field(description="Company name instead of companyId")] = None,
     ) -> str:
         async def handler(client: CWClient):
             if not summary.strip():
                 raise ToolInputError("summary must not be empty.")
             if owner is not None and not owner.strip():
                 raise ToolInputError("owner must not be empty; omit it to leave the ticket unassigned.")
+            ids = await resolve_refs(
+                client,
+                {"board": boardId, "company": companyId, "status": statusId, "priority": priorityId, "type": typeId},
+                {
+                    "board": boardName,
+                    "company": companyName,
+                    "status": statusName,
+                    "priority": priorityName,
+                    "type": typeName,
+                },
+            )
             # PRD-22612: resolve the owner first so an unknown member never yields an unassigned ticket.
             owner_id = await member_id(client, owner.strip()) if owner is not None else None
             payload = body(
                 summary=summary,
-                board=ref(boardId),
-                company=ref(companyId),
+                board=ref(ids["board"]),
+                company=ref(ids["company"]),
                 contact=ref(contactId),
-                status=ref(statusId),
-                priority=ref(priorityId),
-                type=ref(typeId),
+                status=ref(ids["status"]),
+                priority=ref(ids["priority"]),
+                type=ref(ids["type"]),
                 subType=ref(subTypeId),
                 item=ref(itemId),
                 owner=ref(owner_id),
@@ -184,7 +254,7 @@ def register(mcp: FastMCP, settings: Settings) -> None:
             )
             return clean(await client.post("/service/tickets", payload))
 
-        return await run(settings, handler)
+        return await run(settings, handler, "cw_create_ticket")
 
     @mcp.tool(
         name="cw_update_ticket",

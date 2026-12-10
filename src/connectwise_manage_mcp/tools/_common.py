@@ -5,6 +5,7 @@
 import copy
 import logging
 import re
+import time
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Any, Literal
 
@@ -61,26 +62,42 @@ class ToolInputError(ValueError):
 Handler = Callable[[CWClient], Awaitable[Any]]
 
 
-async def run(settings: Settings, handler: Handler) -> str:
+async def run(settings: Settings, handler: Handler, name: str = "-") -> str:
     """Execute ``handler`` with a client bound to this request's credentials.
 
-    Always returns a string: the JSON result, or an error envelope.
+    Always returns a string: the JSON result, or an error envelope. PRD-22755: logs one timing line per call
+    (tool, duration, ConnectWise request count and time, outcome); never argument values or credentials.
     """
     creds = current()
     if creds is None:
         return _json.error(
             "not_configured", f"No ConnectWise credentials. Send the headers: {', '.join(REQUIRED_HEADERS)}."
         )
+    started = time.monotonic()
+    client: CWClient | None = None
+    outcome = "ok"
     try:
         async with CWClient(creds, settings) as client:
             result = await handler(client)
     except ApiError as exc:
+        outcome = exc.code
         return _json.error(exc.code, exc.message, exc.retryable)
     except ToolInputError as exc:
+        outcome = "invalid_argument"
         return _json.error("invalid_argument", str(exc))
     except Exception:  # noqa: BLE001 - tools must never raise
+        outcome = "upstream_error"
         log.exception("unexpected error in tool handler")
         return _json.error("upstream_error", "Unexpected error while calling ConnectWise.", True)
+    finally:
+        log.info(
+            "tool=%s ms=%d cw_requests=%d cw_ms=%d outcome=%s",
+            name,
+            (time.monotonic() - started) * 1000,
+            client.request_count if client else 0,
+            client.request_ms if client else 0,
+            outcome,
+        )
     return result if isinstance(result, str) else _json.dump(result)
 
 
@@ -291,7 +308,7 @@ def add_search(
             rows, has_next = await client.get_page(path, params)
             return list_result(rows, number, size, has_next)
 
-        return await run(settings, handler)
+        return await run(settings, handler, name)
 
 
 def add_get(mcp: FastMCP, settings: Settings, *, name: str, description: str, path: str, id_help: str) -> None:
@@ -302,4 +319,4 @@ def add_get(mcp: FastMCP, settings: Settings, *, name: str, description: str, pa
         async def handler(client: CWClient):
             return clean(await client.get(path.format(id=seg(id))))
 
-        return await run(settings, handler)
+        return await run(settings, handler, name)

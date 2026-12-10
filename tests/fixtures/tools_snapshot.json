@@ -234,17 +234,22 @@
  "cw_create_ticket": {
   "params": [
    "boardId",
+   "boardName",
    "companyId",
+   "companyName",
    "contactId",
    "initialDescription",
    "itemId",
    "owner",
    "parentTicketId",
    "priorityId",
+   "priorityName",
    "statusId",
+   "statusName",
    "subTypeId",
    "summary",
-   "typeId"
+   "typeId",
+   "typeName"
   ],
   "required": [
    "summary"
