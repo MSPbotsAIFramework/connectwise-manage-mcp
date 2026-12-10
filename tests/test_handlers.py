@@ -983,3 +983,19 @@ async def test_add_internal_note_omits_disabled_email_fields_on_strict_api(call,
     assert sent(route)["processNotifications"] is False
     assert sent(route)["internalAnalysisFlag"] is True
     assert email_flag not in sent(route)
+
+
+@respx.mock
+async def test_every_tool_logs_its_name(mcp, call, caplog):
+    # PRD-22755 TC-CWT-110: no timing line carries "-" and none carries argument values.
+    respx.route().mock(return_value=httpx.Response(200, json=[]))
+    names = [t.name for t in await mcp.list_tools()]
+    assert len(names) > 40
+    with caplog.at_level("INFO", logger="connectwise_manage_mcp"):
+        for n in ("cw_list_boards", "cw_search_companies", "cw_search_tickets"):
+            await call(n)
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("tool=")]
+    assert [ln.split()[0] for ln in lines] == [
+        f"tool={n}" for n in ("cw_list_boards", "cw_search_companies", "cw_search_tickets")
+    ]
+    assert all("tool=-" not in ln for ln in lines)

@@ -24,6 +24,7 @@ from .tools import (
     tickets,
     time_entries,
 )
+from .tools._common import NamedFastMCP
 
 INSTRUCTIONS = (
     "ConnectWise Manage (ConnectWise PSA) is the MSP's ticketing, project, time, sales, procurement and billing "
@@ -51,7 +52,7 @@ MODULES = (
 
 
 def create_mcp(settings: Settings) -> FastMCP:
-    mcp = FastMCP(
+    mcp = NamedFastMCP(
         name="connectwise-manage-mcp",
         instructions=INSTRUCTIONS,
         stateless_http=True,

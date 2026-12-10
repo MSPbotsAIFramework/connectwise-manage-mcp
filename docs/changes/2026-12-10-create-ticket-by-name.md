@@ -10,3 +10,5 @@ ticket is created. Calls that pass ids only send the same requests as before.
 Every tool call now writes one INFO log line, `tool=<name> ms=<n> cw_requests=<n> cw_ms=<n> outcome=<code>`,
 with durations and counts only (no arguments, no credentials), so tool time can be told apart from model time.
 Purely additive: no tool or parameter was removed or renamed.
+
+PRD-22755 round 2: the timing line names every tool (not only search, get and create); the name is set per call when the tool is registered.
