@@ -210,6 +210,141 @@ async def test_create_ticket_owner_is_escaped_in_conditions(call):
     assert params(members)["conditions"] == 'identifier = "a\\"b" and inactiveFlag = false'
 
 
+# ---- cw_create_ticket by name (PRD-22755) ------------------------------------------
+
+NAME_ARGS = {
+    "boardName": "Service Desk",
+    "statusName": "New",
+    "priorityName": "Priority 3",
+    "typeName": "Incident",
+    "companyName": "Acme",
+}
+
+
+def mock_lookups():
+    def one(path, rid, name):
+        return respx.get(f"{BASE}{path}").mock(return_value=httpx.Response(200, json=[{"id": rid, "name": name}]))
+
+    return {
+        "board": one("/service/boards", 1, "Service Desk"),
+        "priority": one("/service/priorities", 3, "Priority 3"),
+        "company": one("/company/companies", 2, "Acme"),
+        "status": one("/service/boards/1/statuses", 5, "New"),
+        "type": one("/service/boards/1/types", 7, "Incident"),
+    }
+
+
+@respx.mock
+async def test_create_ticket_resolves_names(call):
+    lookups = mock_lookups()
+    route = respx.post(f"{BASE}/service/tickets").mock(return_value=httpx.Response(201, json={"id": 77}))
+    await call("cw_create_ticket", summary="VPN down", contactId=9, **NAME_ARGS)
+    assert sent(route) == {
+        "summary": "VPN down",
+        "board": {"id": 1},
+        "company": {"id": 2},
+        "contact": {"id": 9},
+        "status": {"id": 5},
+        "priority": {"id": 3},
+        "type": {"id": 7},
+    }
+    assert params(lookups["company"])["conditions"] == 'name = "Acme"'
+    assert params(lookups["status"])["pageSize"] == "2"
+
+
+@respx.mock
+async def test_create_ticket_ids_only_no_lookup(call):
+    lookups = mock_lookups()
+    route = respx.post(f"{BASE}/service/tickets").mock(return_value=httpx.Response(201, json={"id": 77}))
+    await call("cw_create_ticket", summary="VPN down", boardId=1, companyId=2, statusId=5, priorityId=3, typeId=7)
+    assert all(r.call_count == 0 for r in lookups.values())
+    assert route.call_count == 1
+    assert sent(route) == {
+        "summary": "VPN down",
+        "board": {"id": 1},
+        "company": {"id": 2},
+        "status": {"id": 5},
+        "priority": {"id": 3},
+        "type": {"id": 7},
+    }
+
+
+@pytest.mark.parametrize("rows", [[], [{"id": 1, "name": "x"}, {"id": 2, "name": "x"}]])
+@respx.mock
+async def test_create_ticket_name_no_match_or_ambiguous(call, rows):
+    mock_lookups()
+    respx.get(f"{BASE}/service/priorities").mock(return_value=httpx.Response(200, json=rows))
+    route = respx.post(f"{BASE}/service/tickets").mock(return_value=httpx.Response(201, json={"id": 77}))
+    out = await call("cw_create_ticket", summary="VPN down", **NAME_ARGS)
+    assert out["error"]["code"] == "invalid_argument"
+    assert "priority" in out["error"]["message"] and "Priority 3" in out["error"]["message"]
+    assert route.call_count == 0
+
+
+@respx.mock
+async def test_create_ticket_id_and_name_rejected(call):
+    lookups = mock_lookups()
+    route = respx.post(f"{BASE}/service/tickets").mock(return_value=httpx.Response(201, json={"id": 77}))
+    out = await call("cw_create_ticket", summary="VPN down", boardId=1, boardName="Service Desk")
+    assert out["error"]["code"] == "invalid_argument"
+    assert "boardId" in out["error"]["message"]
+    assert route.call_count == 0 and all(r.call_count == 0 for r in lookups.values())
+
+
+@pytest.mark.parametrize("arg", ["statusName", "typeName"])
+@respx.mock
+async def test_create_ticket_status_name_needs_board(call, arg):
+    lookups = mock_lookups()
+    route = respx.post(f"{BASE}/service/tickets").mock(return_value=httpx.Response(201, json={"id": 77}))
+    out = await call("cw_create_ticket", summary="VPN down", **{arg: "New"})
+    assert out["error"]["code"] == "invalid_argument"
+    assert arg in out["error"]["message"]
+    assert route.call_count == 0 and all(r.call_count == 0 for r in lookups.values())
+
+
+@respx.mock
+async def test_create_ticket_lookup_rounds(call):
+    events: list[str] = []
+
+    def one(key, path, rid):
+        def handler(request):
+            events.append(f"start:{key}")
+            return httpx.Response(200, json=[{"id": rid, "name": key}])
+
+        respx.get(f"{BASE}{path}").mock(side_effect=handler)
+
+    one("board", "/service/boards", 1)
+    one("priority", "/service/priorities", 3)
+    one("company", "/company/companies", 2)
+    one("status", "/service/boards/1/statuses", 5)
+    one("type", "/service/boards/1/types", 7)
+    respx.post(f"{BASE}/service/tickets").mock(return_value=httpx.Response(201, json={"id": 77}))
+    await call("cw_create_ticket", summary="VPN down", **NAME_ARGS)
+    # Round 1 (board, priority, company) is issued before round 2 (status, type); never five in sequence.
+    assert set(events[:3]) == {"start:board", "start:priority", "start:company"}
+    assert set(events[3:]) == {"start:status", "start:type"}
+
+
+@respx.mock
+async def test_create_ticket_name_is_escaped_in_conditions(call):
+    lookup = respx.get(f"{BASE}/company/companies").mock(return_value=httpx.Response(200, json=[]))
+    await call("cw_create_ticket", summary="VPN down", companyName='a"b')
+    assert params(lookup)["conditions"] == 'name = "a\\"b"'
+
+
+@respx.mock
+async def test_tool_call_timing_log_line(call, caplog):
+    respx.get(f"{BASE}/service/tickets").mock(return_value=httpx.Response(200, json=[{"id": 1}]))
+    with caplog.at_level("INFO", logger="connectwise_manage_mcp"):
+        await call("cw_search_tickets", conditions='summary = "secret-value"')
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("tool=")]
+    assert len(lines) == 1
+    assert (
+        lines[0].startswith("tool=cw_search_tickets ms=") and "cw_requests=1" in lines[0] and "outcome=ok" in lines[0]
+    )
+    assert "secret-value" not in lines[0] and "YOUR_PRIVATE_KEY" not in lines[0]
+
+
 @respx.mock
 async def test_update_ticket_sends_json_patch(call):
     route = respx.patch(f"{BASE}/service/tickets/5").mock(return_value=httpx.Response(200, json={"id": 5}))

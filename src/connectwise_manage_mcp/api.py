@@ -153,6 +153,9 @@ class CWClient:
     def __init__(self, creds: Credentials, settings: Settings, transport: httpx.AsyncBaseTransport | None = None):
         self._settings = settings
         self._deadline = time.monotonic() + settings.call_budget_seconds
+        # PRD-22755: per-call request count and summed duration (one client per tool call, no shared state).
+        self.request_count = 0
+        self.request_ms = 0.0
         self._http = httpx.AsyncClient(
             base_url=base_url(creds.url),
             headers={
@@ -195,9 +198,13 @@ class CWClient:
         while True:
             if self.time_left() <= 0:
                 raise ApiError("upstream_error", "Time budget for this call ran out.", True)
+            started = time.monotonic()
+            self.request_count += 1
             try:
                 response = await self._http.request(method, path, params=clean, json=body)
+                self.request_ms += (time.monotonic() - started) * 1000
             except httpx.TimeoutException as exc:
+                self.request_ms += (time.monotonic() - started) * 1000
                 if idempotent and attempt < self._settings.max_retries and self.time_left() > 1 + 2.0 ** (attempt + 1):
                     attempt += 1
                     await asyncio.sleep(min(2.0**attempt, MAX_BACKOFF))
