@@ -617,7 +617,10 @@ def test_download_entity_may_omit_the_last_segment_when_unique_and_thumbnail_is_
     f = Fake(httpx.Response(200, content=b"x", headers={"content-type": "image/png"}))
     call(f, "cw_system_download", entity="documents/thumbnail", id=9)
     assert f.seen[-1].url.path.endswith("/system/documents/9/thumbnail")
-    call(f, "cw_system_download", entity="members/image", id=5)
+    n = len(f.seen)
+    res = call(f, "cw_system_download", entity="members/image", id=5)
+    assert res["error"]["code"] == "invalid_argument" and len(f.seen) == n  # the member photo is a restricted download
+    call(f, "cw_system_download_restricted", entity="members/image", id=5)
     assert f.seen[-1].url.path.endswith("/system/members/5/image")
 
 

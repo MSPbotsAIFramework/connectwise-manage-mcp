@@ -14,7 +14,7 @@ _PARTS = (
     r"idp[-_]?certificate", r"certificate", r"thumbprint", r"saml",
     # costs, rates, margins, pay
     r"cost", r"margin(?!(left|right|top|bottom)$)", r"hourly[-_]?(rate|cost)", r"comp[-_]?hourly[-_]?rate",
-    r"employee[-_]?comp[-_]?rate", r"overage[-_]?rate", r"^rate$", r"markup", r"commission", r"salary", r"pay[-_]?rate",
+    r"employee[-_]?comp[-_]?rate", r"comp[-_]?limit", r"comp[-_]?not[-_]?exceed", r"overage[-_]?rate", r"^rate$", r"markup", r"commission", r"salary", r"pay[-_]?rate",
     r"reimbursement[-_]?rate", r"sub[-_]?billing[-_]?amount", r"roi$",
     # member personal data and logins
     r"home[-_]?(email|phone|extension)", r"birth[-_]?day", r"licen[cs]e[-_]?class", r"tax[-_]?id(entifier)?$",

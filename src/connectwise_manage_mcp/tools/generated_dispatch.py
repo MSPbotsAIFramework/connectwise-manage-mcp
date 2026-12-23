@@ -131,11 +131,14 @@ def _err(code: str, message: str, retryable: bool = False) -> str:
 # ---- answers -------------------------------------------------------------------------------------------------------
 
 
+_LABEL_KEYS = frozenset(("name", "description", "id", "identifier", "type", "key", "caption", "setting", "title", "field", "label"))
+_VALUE_KEYS = frozenset(("value", "values", "optionvalue", "display", "oldvalue", "newvalue", "old_value", "new_value"))
+
+
 def _hides_value(o: dict) -> bool:
-    """A setting-like record whose description or id names something withheld (a password setting, a token, ...)."""
-    for k in ("description", "id"):
-        v = o.get(k)
-        if isinstance(v, str) and _gops.withheld(re.sub(r"[\s-]+", "_", v.strip())):
+    """A name/value record whose label (name, description, id, type, key, ...) names something withheld."""
+    for k, v in o.items():
+        if str(k).lower() in _LABEL_KEYS and isinstance(v, str) and _gops.withheld(re.sub(r"[\s-]+", "_", v.strip())):
             return True
     return False
 
@@ -146,10 +149,10 @@ def _tidy(o: Any, module: str = "") -> Any:
     Also: `value` of a record whose description or id is withheld, and the query string of a marketing url."""
     if isinstance(o, dict):
         out = {}
-        hide_value = "value" in o and _hides_value(o)
+        hide_value = any(str(k).lower() in _VALUE_KEYS for k in o) and _hides_value(o)
         for k, v in o.items():
             key = str(k)
-            if key.lower().endswith("_href") or _gops.withheld_read(key, module) or (hide_value and key.lower() == "value"):
+            if key.lower().endswith("_href") or _gops.withheld_read(key, module) or (hide_value and key.lower() in _VALUE_KEYS):
                 continue
             if module.lower() == "marketing" and key.lower() == "url" and isinstance(v, str):
                 v = re.split(r"[?#]", v, 1)[0]

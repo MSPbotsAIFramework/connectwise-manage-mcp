@@ -11,6 +11,7 @@ from ..credentials import Credentials
 
 UNCLEAR_TAIL = " The change may already have been carried out. Check in ConnectWise first; do not run it again before that."
 NOT_DONE = "Not carried out: ConnectWise rate limit reached. Nothing was changed; wait a moment, then send it again."
+NOT_DONE_READ = "Rate limited by ConnectWise. Wait a moment and retry."
 
 
 class GenError(Exception):
@@ -25,14 +26,18 @@ def unclear(why: str, status: int | None = None) -> GenError:
     return GenError("upstream_error", f"Result unknown: {why}.{UNCLEAR_TAIL}", False, status, True)
 
 
-def _refusal(response: httpx.Response, secrets: tuple[str, ...] = ()) -> GenError:
-    status = response.status_code
-    if status == 429:
-        return GenError("rate_limited", NOT_DONE, True, status)
-    detail = _error_detail(response)
+def _redact(text: str, secrets: tuple[str, ...]) -> str:
     for secret in secrets:
         if secret:
-            detail = detail.replace(secret, "[redacted]")
+            text = text.replace(secret, "[redacted]")
+    return text
+
+
+def _refusal(response: httpx.Response, secrets: tuple[str, ...] = (), read: bool = False) -> GenError:
+    status = response.status_code
+    if status == 429:
+        return GenError("rate_limited", NOT_DONE_READ if read else NOT_DONE, True, status)
+    detail = _redact(_error_detail(response), secrets)
     err = _status_to_error(status, detail)
     return GenError(err.code, err.message, False, status)
 
@@ -69,7 +74,7 @@ class GeneratedClient:
                 return response
             return await self._once(method, path, params=params, json=json, read=True)
         except ApiError as exc:
-            raise GenError(exc.code, exc.message, exc.retryable, exc.status) from exc
+            raise GenError(exc.code, _redact(exc.message, self._secrets), exc.retryable, exc.status) from exc
 
     async def write_once(
         self, method: str, path: str, *, json: Any = None, data: dict | None = None, files: dict | None = None
@@ -108,7 +113,7 @@ class GeneratedClient:
                 raise GenError("rate_limited" if status == 429 else "upstream_error", f"ConnectWise returned {status}. Try again shortly.", True, status)
             if status < 400:
                 raise GenError("upstream_error", f"ConnectWise answered with a redirect ({status}); it is not followed.", False, status)
-            raise _refusal(response, self._secrets)
+            raise _refusal(response, self._secrets, read=True)
         if status < 400 or status == 408 or status >= 500:
             raise unclear(f"ConnectWise returned {status}", status)
         raise _refusal(response, self._secrets)
@@ -129,7 +134,7 @@ class GeneratedClient:
                         raise GenError("upstream_error", f"ConnectWise answered with a redirect ({status}); it is not followed.", False, status)
                     if status >= 500:
                         raise GenError("upstream_error", f"ConnectWise returned {status}. Try again shortly.", True, status)
-                    raise _refusal(response, self._secrets)
+                    raise _refusal(response, self._secrets, read=True)
                 buf = bytearray()
                 total = 0
                 async for chunk in response.aiter_bytes():
