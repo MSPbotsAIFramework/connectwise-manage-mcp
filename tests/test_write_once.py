@@ -1,0 +1,124 @@
+# Copyright 2026 MSPbots.ai
+# SPDX-License-Identifier: Apache-2.0
+"""Writes through CWClient.send go out once; reads keep retrying."""
+
+import collections
+
+import httpx
+import pytest
+
+from connectwise_manage_mcp import credentials
+from connectwise_manage_mcp.api import ApiError, CWClient
+from connectwise_manage_mcp.config import Settings
+
+CREDS = credentials.Credentials(
+    url="cw.example.com", company_id="c", public_key="pub", private_key="priv", client_id="cid"
+)
+WRITES = ["POST", "PUT", "PATCH", "DELETE"]
+
+
+def make(answer):
+    seen: collections.Counter = collections.Counter()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen[request.method] += 1
+        result = answer(request)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    client = CWClient(CREDS, Settings(max_retries=3, call_budget_seconds=30), transport=httpx.MockTransport(handler))
+    return client, seen
+
+
+@pytest.mark.parametrize("method", WRITES)
+@pytest.mark.parametrize("flag", [None, True])
+async def test_5xx_is_sent_once_and_unknown(method, flag):
+    client, seen = make(lambda r: httpx.Response(503))
+    async with client:
+        with pytest.raises(ApiError) as e:
+            await client.send(method, "/x", body={}, idempotent=flag)
+    assert seen[method] == 1
+    assert not e.value.retryable
+    assert "may already have been carried out" in e.value.message
+
+
+@pytest.mark.parametrize("method", WRITES)
+async def test_timeout_is_sent_once_and_unknown(method):
+    client, seen = make(lambda r: httpx.ReadTimeout("t"))
+    async with client:
+        with pytest.raises(ApiError) as e:
+            await client.send(method, "/x", body={}, idempotent=True)
+    assert seen[method] == 1
+    assert not e.value.retryable
+    assert "may already have been carried out" in e.value.message
+
+
+async def test_disconnect_after_send_is_unknown():
+    client, seen = make(lambda r: httpx.ReadError("gone"))
+    async with client:
+        with pytest.raises(ApiError) as e:
+            await client.send("POST", "/x", body={})
+    assert seen["POST"] == 1 and not e.value.retryable
+    assert "may already have been carried out" in e.value.message
+
+
+@pytest.mark.parametrize("method", WRITES)
+async def test_429_is_sent_once_not_executed_and_retryable(method):
+    client, seen = make(lambda r: httpx.Response(429, headers={"Retry-After": "0"}))
+    async with client:
+        with pytest.raises(ApiError) as e:
+            await client.send(method, "/x", body={})
+    assert seen[method] == 1
+    assert e.value.retryable and e.value.status == 429
+    assert "not carried out" in e.value.message
+
+
+@pytest.mark.parametrize("method", WRITES)
+async def test_redirect_not_followed_and_unknown(method):
+    client, seen = make(lambda r: httpx.Response(307, headers={"Location": "https://cw.example.com/other"}))
+    async with client:
+        with pytest.raises(ApiError) as e:
+            await client.send(method, "/x", body={})
+    assert sum(seen.values()) == 1
+    assert not e.value.retryable
+    assert "may already have been carried out" in e.value.message
+
+
+@pytest.mark.parametrize("status", [400, 404, 409, 422])
+async def test_other_4xx_gives_vendor_reason(status):
+    client, seen = make(lambda r: httpx.Response(status, json={"code": "Bad", "message": "Field foo is required"}))
+    async with client:
+        with pytest.raises(ApiError) as e:
+            await client.send("POST", "/x", body={})
+    assert seen["POST"] == 1
+    assert "Field foo is required" in e.value.message
+    assert not e.value.retryable
+
+
+async def test_write_success_returns():
+    client, seen = make(lambda r: httpx.Response(201, json={"id": 1}))
+    async with client:
+        assert await client.post("/x", {"a": 1}) == {"id": 1}
+    assert seen["POST"] == 1
+
+
+@pytest.mark.parametrize("status", [429, 503])
+async def test_get_still_retries(status):
+    answers = iter([httpx.Response(status, headers={"Retry-After": "0"}), httpx.Response(200, json=[{"id": 1}])])
+    client, seen = make(lambda r: next(answers))
+    async with client:
+        assert await client.get("/x") == [{"id": 1}]
+    assert seen["GET"] == 2
+
+
+async def test_get_timeout_retries(monkeypatch):
+    async def no_sleep(_):
+        return None
+
+    monkeypatch.setattr("connectwise_manage_mcp.api.asyncio.sleep", no_sleep)
+    answers = iter([httpx.ReadTimeout("t"), httpx.Response(200, json=[])])
+    client, seen = make(lambda r: next(answers))
+    async with client:
+        assert await client.get("/x") == []
+    assert seen["GET"] == 2
