@@ -274,13 +274,13 @@ def test_same_entity_is_a_different_operation_per_tool(mcp, creds):
 
 def test_search_tool_posts_to_count_path(mcp, creds):
     reply(200, [])
-    out = call(mcp, "cw_procurement_search", entity="invoicegrouping/count", body={"conditions": "id > 1", "orderBy": "id desc"})
+    out = call(mcp, "cw_procurement_search", entity="invoicegrouping/count", body={"name": "g", "customerDescription": "d"})
     assert "error" not in out, out
     (req,) = STATE["seen"]
     assert req.method == "POST" and sent_path(req) == "/procurement/invoicegrouping/count"
-    assert json.loads(req.content) == {"conditions": "id > 1", "orderBy": "id desc"}
+    assert json.loads(req.content) == {"name": "g", "customerDescription": "d"}
     reply(200, [])
-    out = call(mcp, "cw_procurement_search", entity="InvoiceGrouping/Count/")
+    out = call(mcp, "cw_procurement_search", entity="InvoiceGrouping/Count/", body={"name": "g"})
     assert "error" not in out and STATE["seen"][-1].method == "POST"
 
 
@@ -371,9 +371,8 @@ def test_count_refuses_withheld_conditions(mcp, creds, row):
 
 
 def test_search_body_refuses_withheld_names(mcp, creds):
-    for body in ({"conditions": "unitCost > 1"}, {"orderBy": "cost desc"}, {"conditions": "id > 1 and margin < 3"},
-                 {"conditions": "customFields/id = 1"}, {"childConditions": "x = 1"}, {"customFieldConditions": "x = 1"},
-                 {"fields": "id,cost"}, {"conditions": "id>1", "pageSize": 5}, ["cost"], "cost > 1"):
+    for body in ({"name": "g", "unitCost": 1}, {"name": "g", "cost": 2}, {"name": "g", "margin": 3},
+                 {"name": "g", "customFields": [{"id": 1}]}, ["cost"], "cost > 1"):
         out = call(mcp, "cw_procurement_search", entity="invoicegrouping/count", body=body)
         assert out["error"]["code"] == "invalid_argument", (body, out)
     assert STATE["seen"] == []
@@ -431,7 +430,7 @@ def test_answers_never_carry_withheld_keys(mcp, creds):
     cases = [("cw_procurement_list", "products/components", {"parent_id": 1}, [DIRTY, DIRTY]),
              ("cw_procurement_get", "purchaseorders/lineitems", {"parent_id": 1, "id": 7}, DIRTY),
              ("cw_procurement_get", "catalog/components", {"parent_id": 1, "id": 7}, DIRTY),
-             ("cw_procurement_search", "invoicegrouping/count", {}, [DIRTY]),
+             ("cw_procurement_search", "invoicegrouping/count", {"body": {"name": "g"}}, [DIRTY]),
              ("cw_procurement_create", "purchaseorders/lineitems", {"parent_id": 1, "body": {"quantity": 1}}, DIRTY),
              ("cw_procurement_update", "rmaTags", {"id": 1, "body": [{"op": "replace", "path": "/summary", "value": "a"}]}, DIRTY),
              ("cw_procurement_replace", "rmaTags", {"id": 1, "body": {"summary": "a"}}, DIRTY)]

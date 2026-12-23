@@ -376,10 +376,14 @@ def _check_body(row: dict, body: Any) -> Any:
                   "object": "body must be a JSON object.", "any": "body must be a JSON object or list."}[shape])
 
 
+OWN_BODY_SEARCH = frozenset((
+    "/system/bundles/count", "/system/info/links/{id}/resolveurl", "/procurement/invoicegrouping/count", "/system/workflows/testDraft",
+))
+
+
 def _own_search_body(row: dict) -> bool:
-    """A search-class row whose body is its own record (bundles/count, resolveurl, invoicegrouping/count, workflows/testDraft)."""
-    desc = (row["body"] or {}).get("desc", "")
-    return row["body"] is not None and desc.startswith("JSON object with fields:") and "conditions" not in desc
+    """Search-class rows whose body is not {conditions, orderBy} but the operation's own record."""
+    return row["body"] is not None and row["path"] in OWN_BODY_SEARCH
 
 
 def _check_search_body(row: dict, body: Any, allowed_for) -> dict:
