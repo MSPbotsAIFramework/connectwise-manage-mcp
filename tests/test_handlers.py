@@ -151,6 +151,15 @@ async def test_create_ticket_uses_references(call):
     }
 
 
+@pytest.mark.parametrize("flag", ["automaticEmailContactFlag", "automaticEmailCcFlag"])
+@pytest.mark.parametrize("value", [False, True])
+@respx.mock
+async def test_create_ticket_sends_email_flags_as_given(call, flag, value):
+    route = respx.post(f"{BASE}/service/tickets").mock(return_value=httpx.Response(201, json={"id": 77}))
+    await call("cw_create_ticket", summary="VPN down", boardId=1, **{flag: value})
+    assert sent(route) == {"summary": "VPN down", "board": {"id": 1}, flag: value}
+
+
 @respx.mock
 async def test_create_ticket_resolves_owner(call):
     members = respx.get(f"{BASE}/system/members").mock(

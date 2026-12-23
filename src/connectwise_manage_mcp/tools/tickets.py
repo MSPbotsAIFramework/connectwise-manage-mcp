@@ -219,6 +219,17 @@ def register(mcp: FastMCP, settings: Settings) -> None:
             str | None, Field(description="Type name instead of typeId (exact match on the board)")
         ] = None,
         companyName: Annotated[str | None, Field(description="Company name instead of companyId")] = None,
+        automaticEmailContactFlag: Annotated[
+            bool | None,
+            Field(
+                description="Whether ConnectWise e-mails the ticket contact automatically about this ticket. "
+                "false: it does not. Omit to use the service board's default."
+            ),
+        ] = None,
+        automaticEmailCcFlag: Annotated[
+            bool | None,
+            Field(description="Same for the ticket's CC addresses. Omit to use the service board's default."),
+        ] = None,
     ) -> str:
         async def handler(client: CWClient):
             if not summary.strip():
@@ -251,6 +262,8 @@ def register(mcp: FastMCP, settings: Settings) -> None:
                 owner=ref(owner_id),
                 initialDescription=initialDescription,
                 parentTicketId=int(seg(parentTicketId)) if parentTicketId is not None else None,
+                automaticEmailContactFlag=automaticEmailContactFlag,
+                automaticEmailCcFlag=automaticEmailCcFlag,
             )
             return clean(await client.post("/service/tickets", payload))
 

@@ -233,6 +233,8 @@
  },
  "cw_create_ticket": {
   "params": [
+   "automaticEmailCcFlag",
+   "automaticEmailContactFlag",
    "boardId",
    "boardName",
    "companyId",
