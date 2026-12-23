@@ -103,7 +103,12 @@ def _status_to_error(status: int, detail: str) -> ApiError:
             "invalid_argument", f"ConnectWise refused the request ({status}). {detail}".strip(), False, status
         )
     if status == 429:
-        return ApiError("rate_limited", "ConnectWise rate limit reached. Try again shortly.", True, status)
+        return ApiError(
+            "rate_limited",
+            "ConnectWise rate limit reached (429). The request was not carried out. Wait a moment, then send it again.",
+            True,
+            status,
+        )
     return ApiError("upstream_error", f"ConnectWise returned {status}. {detail}".strip(), status >= 500, status)
 
 
@@ -130,10 +135,11 @@ def _error_detail(response: httpx.Response) -> str:
         parts.append(str(body["code"]))
     if body.get("message"):
         parts.append(str(body["message"]))
-    for err in (body.get("errors") or [])[:5]:
+    errors = body.get("errors")
+    for err in (errors[:5] if isinstance(errors, list) else []):
         if isinstance(err, dict):
             text = err.get("message") or err.get("code")
-            if err.get("field"):
+            if text and err.get("field"):
                 text = f"{err['field']}: {text}"
             if text:
                 parts.append(str(text))
@@ -180,6 +186,7 @@ class CWClient:
                 "User-Agent": "mspbots-connectwise-manage-mcp/1.0",
             },
             timeout=httpx.Timeout(settings.read_timeout, connect=settings.connect_timeout),
+            follow_redirects=False,
             transport=transport,
         )
 
@@ -201,11 +208,12 @@ class CWClient:
         body: Any = None,
         idempotent: bool | None = None,
     ) -> httpx.Response:
-        """Send one request with retries.
+        """Send one request.
 
-        429 is always retried. 5xx and timeouts are retried only for idempotent
-        requests (GET / PUT / DELETE by default), so a create is never duplicated.
-        A failure that leaves open whether a change was carried out is not retryable for the caller either.
+        Reads (GET / HEAD) retry on 429, 5xx and timeouts. Writes (POST / PUT / PATCH / DELETE) are sent once,
+        never retried and never redirected; ``idempotent`` is ignored for them. A write that answers 429 was not
+        carried out and is flagged retryable for the caller; one with an unknown outcome (timeout, disconnect,
+        5xx, 3xx) says it may already have been carried out and is not retryable.
         """
         try:
             return await self._send(method, path, params=params, body=body, idempotent=idempotent)
@@ -224,8 +232,8 @@ class CWClient:
         idempotent: bool | None,
     ) -> httpx.Response:
         write = method.upper() not in ("GET", "HEAD")
-        if idempotent is None:
-            idempotent = method.upper() in ("GET", "PUT", "DELETE", "HEAD")
+        # A write is sent exactly once, whatever the caller passes: a repeat could run the change twice.
+        idempotent = not write
         clean = {k: v for k, v in (params or {}).items() if v is not None and v != ""}
         attempt = 0
         while True:
@@ -251,7 +259,7 @@ class CWClient:
             status = response.status_code
             open_ended = write and (300 <= status < 400 or status == 408)
             self.changed = self.changed or open_ended or (write and (status < 300 or status >= 500))
-            retry = status == 429 or (idempotent and status in RETRY_STATUSES)
+            retry = idempotent and status in RETRY_STATUSES
             if retry and attempt < self._settings.max_retries:
                 wait = _retry_after(response, attempt + 1)
                 if self.time_left() > wait + 1:
@@ -266,10 +274,16 @@ class CWClient:
 
     async def request(self, method: str, path: str, **kwargs: Any) -> Any:
         response = await self.send(method, path, **kwargs)
+        if method.upper() not in ("GET", "HEAD") and (response.status_code == 204 or not response.content.strip()) \
+                and not (method.upper() == "DELETE" and response.status_code == 204):
+            raise unclear("ConnectWise returned an empty answer to a change", response.status_code)
         if response.status_code == 204 or not response.content:
             return None
         try:
-            return response.json()
+            data = response.json()
+            if data is None and method.upper() not in ("GET", "HEAD"):
+                raise unclear("ConnectWise returned an empty answer to a change", response.status_code)
+            return data
         except ValueError as exc:
             if self.changed:
                 raise unclear("ConnectWise returned a response that is not JSON", response.status_code) from exc
