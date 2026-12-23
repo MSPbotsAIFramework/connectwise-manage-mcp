@@ -16,7 +16,7 @@ from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
 from .. import _json
-from ..api import ApiError, CWClient
+from ..api import ApiError, CWClient, unclear
 from ..config import REQUIRED_HEADERS, Settings
 from ..credentials import current
 
@@ -117,6 +117,8 @@ async def run(settings: Settings, handler: Handler, name: str | None = None) -> 
     except Exception:  # noqa: BLE001 - tools must never raise
         outcome = "upstream_error"
         log.exception("unexpected error in tool handler")
+        if client is not None and client.changed:
+            return _json.error("upstream_error", unclear("an unexpected error followed a change").message)
         return _json.error("upstream_error", "Unexpected error while calling ConnectWise.", True)
     finally:
         log.info(

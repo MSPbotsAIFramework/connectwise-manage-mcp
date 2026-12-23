@@ -28,6 +28,8 @@ from .credentials import Credentials
 DEFAULT_CODEBASE = "v4_6_release"
 RETRY_STATUSES = {429, 500, 502, 503, 504}
 MAX_BACKOFF = 20.0
+# The request never left: repeating it repeats nothing.
+NOT_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 _HOST_RE = re.compile(r"^(?=.{1,253}$)([A-Za-z0-9-]{1,63}\.)+[A-Za-z0-9-]{1,63}$")
 _API_PATH_RE = re.compile(r"^(.*?/apis/3\.0)(/.*)?$", re.IGNORECASE)
 
@@ -105,6 +107,17 @@ def _status_to_error(status: int, detail: str) -> ApiError:
     return ApiError("upstream_error", f"ConnectWise returned {status}. {detail}".strip(), status >= 500, status)
 
 
+def unclear(why: str, status: int | None = None) -> ApiError:
+    """A change was sent and its outcome is unknown: say so, and never invite a blind repeat."""
+    return ApiError(
+        "upstream_error",
+        f"Result unknown: {why}. The change may already have been carried out. "
+        "Check in ConnectWise first; do not run it again before that.",
+        False,
+        status,
+    )
+
+
 def _error_detail(response: httpx.Response) -> str:
     try:
         body = response.json()
@@ -156,6 +169,8 @@ class CWClient:
         # PRD-22755: per-call request count and summed duration (one client per tool call, no shared state).
         self.request_count = 0
         self.request_ms = 0.0
+        # A change of this tool call went through, or may have: no later failure may invite a repeat of the tool.
+        self.changed = False
         self._http = httpx.AsyncClient(
             base_url=base_url(creds.url),
             headers={
@@ -190,7 +205,25 @@ class CWClient:
 
         429 is always retried. 5xx and timeouts are retried only for idempotent
         requests (GET / PUT / DELETE by default), so a create is never duplicated.
+        A failure that leaves open whether a change was carried out is not retryable for the caller either.
         """
+        try:
+            return await self._send(method, path, params=params, body=body, idempotent=idempotent)
+        except ApiError as exc:
+            if exc.retryable and self.changed:
+                raise unclear(exc.message.rstrip("."), exc.status) from exc
+            raise
+
+    async def _send(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, Any] | None,
+        body: Any,
+        idempotent: bool | None,
+    ) -> httpx.Response:
+        write = method.upper() not in ("GET", "HEAD")
         if idempotent is None:
             idempotent = method.upper() in ("GET", "PUT", "DELETE", "HEAD")
         clean = {k: v for k, v in (params or {}).items() if v is not None and v != ""}
@@ -205,15 +238,19 @@ class CWClient:
                 self.request_ms += (time.monotonic() - started) * 1000
             except httpx.TimeoutException as exc:
                 self.request_ms += (time.monotonic() - started) * 1000
+                self.changed = self.changed or (write and not isinstance(exc, NOT_SENT))
                 if idempotent and attempt < self._settings.max_retries and self.time_left() > 1 + 2.0 ** (attempt + 1):
                     attempt += 1
                     await asyncio.sleep(min(2.0**attempt, MAX_BACKOFF))
                     continue
                 raise ApiError("upstream_error", "ConnectWise did not respond in time.", True) from exc
             except httpx.HTTPError as exc:
+                self.changed = self.changed or (write and not isinstance(exc, NOT_SENT))
                 raise ApiError("upstream_error", f"Could not reach ConnectWise: {type(exc).__name__}.", True) from exc
 
             status = response.status_code
+            open_ended = write and (300 <= status < 400 or status == 408)
+            self.changed = self.changed or open_ended or (write and (status < 300 or status >= 500))
             retry = status == 429 or (idempotent and status in RETRY_STATUSES)
             if retry and attempt < self._settings.max_retries:
                 wait = _retry_after(response, attempt + 1)
@@ -221,6 +258,8 @@ class CWClient:
                     attempt += 1
                     await asyncio.sleep(wait)
                     continue
+            if open_ended:
+                raise unclear(f"ConnectWise returned {status}", status)
             if status >= 400:
                 raise _status_to_error(status, _error_detail(response))
             return response
@@ -232,6 +271,8 @@ class CWClient:
         try:
             return response.json()
         except ValueError as exc:
+            if self.changed:
+                raise unclear("ConnectWise returned a response that is not JSON", response.status_code) from exc
             raise ApiError("upstream_error", "ConnectWise returned a response that is not JSON.", True) from exc
 
     async def get(self, path: str, params: dict[str, Any] | None = None) -> Any:

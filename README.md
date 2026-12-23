@@ -145,6 +145,9 @@ Behaviour notes:
 - Transient failures are retried with backoff, honouring `Retry-After`: 429 always, 5xx and timeouts
   only for requests that are safe to repeat (reads, deletes, replace-only patches), so creates are
   never duplicated. One tool call stays under 100 seconds.
+- A change that was sent without a clear answer (timeout, broken connection, 5xx) comes back with
+  `retryable: false` and says it may already have been carried out: check in ConnectWise before
+  running it again. `rate_limited`, or no connection at all, stays retryable: nothing was changed.
 
 ## Run locally
 

@@ -121,6 +121,57 @@ async def test_create_is_not_retried_on_5xx(call):
     assert out["error"]["code"] == "upstream_error" and route.call_count == 1
 
 
+@respx.mock
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.ReadTimeout("x"),
+        httpx.RemoteProtocolError("x"),
+        httpx.Response(500),
+        httpx.Response(503),
+        httpx.Response(408),
+        httpx.Response(302),
+        httpx.Response(200, text="<html>"),
+    ],
+)
+async def test_unclear_create_is_sent_once_and_not_retryable(call, answer):
+    kind = {"side_effect": answer} if isinstance(answer, Exception) else {"return_value": answer}
+    route = respx.post(f"{BASE}/service/tickets").mock(**kind)
+    error = (await call("cw_create_ticket", summary="x"))["error"]
+    assert route.call_count == 1
+    assert error["code"] == "upstream_error" and error["retryable"] is False
+    assert "may already have been carried out" in error["message"] and "Check in ConnectWise first" in error["message"]
+
+
+@respx.mock
+async def test_nothing_after_a_change_invites_a_repeat(call, monkeypatch):
+    def broken(_value):
+        raise RuntimeError("x")
+
+    respx.post(f"{BASE}/service/tickets").mock(return_value=httpx.Response(201, json={"id": 1}))
+    monkeypatch.setattr("connectwise_manage_mcp.tools.tickets.clean", broken)
+    error = (await call("cw_create_ticket", summary="x"))["error"]
+    assert error["retryable"] is False and "may already have been carried out" in error["message"]
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    ("answer", "code"),
+    [(httpx.ConnectError("x"), "upstream_error"), (httpx.Response(429), "rate_limited")],
+)
+async def test_create_that_certainly_did_not_run_stays_retryable(call, answer, code):
+    kind = {"side_effect": answer} if isinstance(answer, Exception) else {"return_value": answer}
+    respx.post(f"{BASE}/service/tickets").mock(**kind)
+    error = (await call("cw_create_ticket", summary="x"))["error"]
+    assert error["code"] == code and error["retryable"] is True
+
+
+@respx.mock
+async def test_a_read_that_times_out_stays_retryable(call):
+    respx.get(f"{BASE}/company/companies/9").mock(side_effect=httpx.ReadTimeout("x"))
+    assert (await call("cw_get_company", id=9))["error"]["retryable"] is True
+
+
 async def test_bad_id_is_rejected_without_calling_api(call):
     out = await call("cw_get_ticket", id=-3)
     assert out["error"]["code"] == "invalid_argument"
