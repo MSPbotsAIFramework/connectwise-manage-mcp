@@ -712,9 +712,25 @@ def _registered(served=None, grant=lambda _n: True):
     return mcp
 
 
-def test_default_registration_has_only_plain_reads():
+def test_default_registration_has_every_class():
     names = {t.name for t in _registered()._tool_manager.list_tools()}
-    assert names == {"cw_finance_list", "cw_finance_get", "cw_finance_count", "cw_finance_download"}
+    assert names == {"cw_finance_list", "cw_finance_get", "cw_finance_count", "cw_finance_download",
+                     "cw_finance_list_restricted", "cw_finance_get_restricted",
+                     "cw_finance_create", "cw_finance_update", "cw_finance_replace", "cw_finance_action",
+                     "cw_finance_action_high_risk", "cw_finance_delete"}
+    assert D.SERVED == ALL
+
+
+async def test_every_tool_is_hidden_and_unknown_without_the_header_and_listed_with_it(gate):
+    mcp = _registered()
+    names = {t.name for t in mcp._tool_manager.list_tools()}
+    assert await gate.listed(mcp) == {}
+    assert set(await gate.listed(mcp, opened=True)) == names
+    missing = await gate.called(mcp, "cw_finance_nothing", {"entity": "glAccounts"})
+    for name in sorted(names):
+        got = await gate.called(mcp, name, {"entity": "glAccounts"})
+        assert got.isError and got.content[0].text == missing.content[0].text.replace("cw_finance_nothing", name), name
+    assert UP.seen == []
 
 
 def test_default_registration_without_grant_check_registers_nothing():
@@ -729,13 +745,12 @@ def test_registered_tools_are_gated_and_untested_marked():
         assert t.description.endswith("[not yet tested with a live account]")
 
 
-async def test_unregistered_tools_cannot_be_called():
+async def test_unregistered_tools_cannot_be_called(gate):
     mcp = _registered()
-    for name in ("cw_finance_create", "cw_finance_update", "cw_finance_replace", "cw_finance_action", "cw_finance_delete",
-                 "cw_finance_action_high_risk", "cw_finance_list_restricted", "cw_finance_get_restricted", "cw_finance_search",
-                 "cw_finance_upload"):
-        with pytest.raises(Exception):
-            await mcp.call_tool(name, {"entity": "glAccounts"})
+    for name in ("cw_finance_search", "cw_finance_upload", "cw_finance_delete_high_risk", "cw_finance_create_high_risk"):
+        for opened in (False, True):
+            got = await gate.called(mcp, name, {"entity": "glAccounts"}, opened=opened)
+            assert got.isError and "Unknown tool" in got.content[0].text, (name, opened)
     assert UP.seen == []
 
 

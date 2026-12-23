@@ -113,7 +113,7 @@ def test_default_list_is_the_old_94_tools_byte_identical(rpc, old_tools):
     assert changed == (set() if commit == "HEAD" else CHANGED_SINCE_6E72561), changed
 
 
-def test_header_adds_only_gated_plain_reads(rpc):
+def test_header_adds_gated_tools_of_every_class(rpc):
     base = by_name(rpc("tools/list")["tools"])
     r = rpc("tools/list", headers=OPEN, raw=True)
     opened = by_name(r.json()["result"]["tools"])
@@ -121,14 +121,13 @@ def test_header_adds_only_gated_plain_reads(rpc):
     assert new and {n: opened[n] for n in base} == base
     served = {name for name in D.Table(GO.OPS, GO.FIELDS, D.SERVED).tools}
     assert new == served
-    kinds = {name: {row["kind"] for row in rows} for name, rows in D.Table(GO.OPS, GO.FIELDS, D.SERVED).tools.items()}
-    assert all(k <= {"list", "get", "count", "search", "download"} for k in kinds.values())
+    assert any(n.endswith("_create") for n in new) and any(n.endswith("_restricted") for n in new)
     for n in new:
         t = opened[n]
         assert t["_meta"][explicit.MARK] is True, n
         assert t["description"].endswith("[not yet tested with a live account]"), n
         assert "generated" in t["_meta"].get("tags", []), n
-        assert t["annotations"]["readOnlyHint"] is True, n
+        assert t["annotations"]["readOnlyHint"] is (n.endswith(("_list", "_get", "_count", "_search", "_download", "_restricted"))), n
     size = len(r.content)
     SIZES["http_body_bytes"] = size
     SIZES["tools_json_bytes"] = len(json.dumps(opened and list(opened.values())))

@@ -45,12 +45,13 @@ def test_tool_names_split_read_write_delete():
     assert not [n for n in t.tools if n.endswith("_delete_high_risk")]
 
 
-def test_plain_listing_is_small_and_gated():
+def test_listing_is_small_and_gated():
     mcp = FastMCP("t")
     D.register(mcp, Settings(), check_grant=lambda _n: True)
     tools = mcp._tool_manager.list_tools()
     assert tools and all(t.description.endswith(MARK) and t.meta["requiresExplicitGrant"] for t in tools)
-    assert all(t.name.startswith("cw_") and not t.name.endswith(("_create", "_update", "_delete", "_restricted")) for t in tools)
+    assert all(t.name.startswith("cw_") for t in tools)
+    assert any(t.name.endswith("_create") for t in tools) and any(t.name.endswith("_restricted") for t in tools)
     size = sum(len(json.dumps({"name": t.name, "description": t.description, "inputSchema": t.parameters})) for t in tools)
     assert size < 400_000
 

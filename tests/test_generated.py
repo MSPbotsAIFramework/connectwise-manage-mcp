@@ -81,12 +81,12 @@ def test_empty_tables_register_nothing():
     assert mcp._tool_manager.list_tools() == []
 
 
-def test_only_served_classes_register_and_all_are_gated():
+def test_all_four_classes_register_and_all_are_gated():
     rows = [_row("cw_r", "read"), _row("cw_rr", "restricted_read"), _row("cw_w", "write", "PATCH"), _row("cw_d", "high_risk", "DELETE")]
     mcp = _mcp(FakeClient(), rows)
     tools = mcp._tool_manager.list_tools()
-    assert [t.name for t in tools] == ["cw_r"]
-    assert tools[0].meta["requiresExplicitGrant"] is True
+    assert [t.name for t in tools] == ["cw_r", "cw_rr", "cw_w", "cw_d"]
+    assert all(t.meta["requiresExplicitGrant"] is True for t in tools)
 
 
 def test_not_registered_without_a_grant_check():

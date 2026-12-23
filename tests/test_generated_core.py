@@ -107,7 +107,7 @@ def up():
     return Upstream()
 
 
-def build(up, ops=None, served=("read",), check=lambda _n: True, settings=None):
+def build(up, ops=None, served=D.SERVED, check=lambda _n: True, settings=None):
     mcp = FastMCP("t")
     D.register(
         mcp, settings or Settings(max_retries=2, call_budget_seconds=10), check_grant=check,
@@ -154,12 +154,13 @@ def test_create_mcp_default_registers_no_generated_tools():
     create_mcp(Settings(), check_grant=explicit.opened)  # the keyword exists
 
 
-def test_served_is_plain_reads_only(mcp):
-    assert D.SERVED == ("read",)
-    assert names(mcp) == {
+def test_all_four_classes_are_served(mcp):
+    assert D.SERVED == ("read", "restricted_read", "write", "high_risk")
+    assert {
         "cw_service_list", "cw_service_get", "cw_service_count", "cw_service_search",
-        "cw_system_download", "cw_finance_download",
-    }
+        "cw_system_download", "cw_finance_download", "cw_service_get_restricted", "cw_service_create",
+        "cw_service_update", "cw_service_delete", "cw_service_action_high_risk", "cw_system_upload",
+    } <= names(mcp)
 
 
 def test_other_kinds_are_written_but_not_served(full):

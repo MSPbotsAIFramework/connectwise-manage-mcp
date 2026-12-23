@@ -320,11 +320,13 @@ def test_high_risk_writes_are_not_in_the_plain_write_tools():
         assert any(r["path"] == "/system/members/{id}" for r in t.tools[name])
 
 
-def test_member_tokens_have_no_tool(creds):
-    assert not [r for r in GO.OPS if "/tokens" in r["path"] and "members" in r["path"].lower()]
+def test_member_tokens_are_only_in_their_own_high_risk_tool(creds):
+    rows = [r for r in GO.OPS if "/tokens" in r["path"] and "members" in r["path"].lower()]
+    assert [(r["method"], r["cls"], D.tool_name(r)) for r in rows] == [("POST", "high_risk", "cw_system_member_token_create")]
     t = D.Table(GO.OPS, GO.FIELDS, ALL)
     for name in t.tools:
-        assert not [e for e in t.entities(name) if e.lower().endswith("members/tokens") or e.lower() == "members/tokens"], name
+        if name != "cw_system_member_token_create":
+            assert not [e for e in t.entities(name) if e.lower().endswith("members/tokens") or e.lower() == "members/tokens"], name
     f = Fake(httpx.Response(200, json={"publicKey": "a", "privateKey": "b"}))
     for name in ("cw_system_action", "cw_system_action_high_risk", "cw_system_create", "cw_system_create_high_risk"):
         res = call(f, name, entity="members/tokens", id=5, body={})
@@ -332,24 +334,32 @@ def test_member_tokens_have_no_tool(creds):
     assert f.seen == []
 
 
-def test_high_risk_and_write_tools_are_not_registered_by_default():
+def test_default_registration_has_every_class_and_gates_them():
     mcp = FastMCP("t")
     D.register(mcp, Settings(), check_grant=lambda _n: True)
-    names = {t.name for t in mcp._tool_manager.list_tools()}
-    assert names and all(n.startswith("cw_") for n in names)
-    for n in names:
-        assert not n.endswith(("_high_risk", "_restricted", "_create", "_update", "_replace", "_delete", "_action", "_upload")), n
-    assert "cw_system_list" in names and "cw_system_download" in names
+    tools = {t.name: t for t in mcp._tool_manager.list_tools()}
+    assert tools and all(n.startswith("cw_") for n in tools)
+    assert D.SERVED == ALL
+    for suffix in ("_high_risk", "_restricted", "_create", "_update", "_replace", "_delete", "_action", "_upload"):
+        assert [n for n in tools if n.endswith(suffix)], suffix
+    assert "cw_system_list" in tools and "cw_system_download" in tools and "cw_system_member_token_create" in tools
+    assert all(t.meta["requiresExplicitGrant"] is True for t in tools.values())
 
 
-def test_non_registered_classes_are_absent_and_unknown_when_called(creds):
+async def test_every_class_is_hidden_and_unknown_without_the_header(creds, gate):
     mcp = FastMCP("t")
     f = Fake()
     D.register(mcp, Settings(), check_grant=lambda _n: True, transport=httpx.MockTransport(f))
-    for name in ("cw_system_list_restricted", "cw_system_update_high_risk", "cw_system_create", "cw_system_delete",
-                 "cw_system_upload", "cw_system_count_restricted", "cw_system_action_high_risk"):
-        with pytest.raises(Exception):
-            run(mcp, name, entity="callbacks", id=1)
+    registered = {t.name for t in mcp._tool_manager.list_tools()}
+    assert await gate.listed(mcp) == {}
+    assert set(await gate.listed(mcp, opened=True)) == registered
+    missing = await gate.called(mcp, "cw_system_nothing", {"entity": "callbacks", "id": 1})
+    for name in sorted(registered | {"cw_system_delete_high_risk", "cw_system_action_restricted"}):
+        got = await gate.called(mcp, name, {"entity": "callbacks", "id": 1})
+        assert got.isError and got.content[0].text == missing.content[0].text.replace("cw_system_nothing", name), name
+    for name in ("cw_system_delete_high_risk", "cw_system_action_restricted"):
+        assert name not in registered
+        assert (await gate.called(mcp, name, {"entity": "callbacks", "id": 1}, opened=True)).isError
     assert f.seen == []
 
 

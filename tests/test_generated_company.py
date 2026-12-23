@@ -497,11 +497,11 @@ def company_tools(served):
     return {n for n, *_ in D.build_tools(Settings(), ops=ROWS, fields=GO.FIELDS, served=served, check_grant=lambda _n: True)}
 
 
-def test_only_plain_reads_are_served_by_default():
-    assert tuple(D.SERVED) == ("read",)
+def test_all_four_classes_are_served_by_default():
+    assert tuple(D.SERVED) == ALL
     plain = company_tools(("read",))
     assert plain and all(n.startswith("cw_company_") and n.split("_")[2] in PLAIN_KINDS and not n.endswith("_restricted") for n in plain)
-    assert company_tools(ALL) > plain
+    assert company_tools(D.SERVED) == company_tools(ALL) > plain
 
 
 def test_class_names_of_the_full_build():
@@ -583,13 +583,13 @@ async def test_without_the_header_nothing_is_listed_and_calls_look_unknown():
         assert res.isError and res.content[0].text == f"Unknown tool: {n}"
 
 
-async def test_with_the_header_only_plain_reads_are_listed_and_the_rest_stays_unknown(net):
+async def test_with_the_header_every_class_is_listed_and_without_it_nothing_is(net):
     mcp = _gated_server()
+    assert await _list(mcp, False) == []
     listed = {t.name for t in await _list(mcp, True)}
-    assert listed == company_tools(("read",))
-    assert not {n for n in listed if n.endswith(("_restricted", "_high_risk", "_create", "_update", "_replace", "_action", "_delete", "_upload"))}
-    for n in company_tools(ALL) - listed:
-        res = await _call(mcp, True, n, {"entity": "communicationTypes", "id": 7})
+    assert listed == company_tools(ALL) and listed > company_tools(("read",))
+    for n in listed:
+        res = await _call(mcp, False, n, {"entity": "communicationTypes", "id": 7})
         assert res.isError and "Unknown tool" in res.content[0].text, n
     assert net.seen == []
 
@@ -599,7 +599,7 @@ async def test_real_server_hides_company_tools_without_the_header():
     assert not [t.name for t in await _list(mcp, False) if t.name.startswith("cw_company_")]
     names = {t.name for t in await _list(mcp, True)}
     assert {"cw_company_list", "cw_company_get", "cw_company_count"} <= names
-    assert not {n for n in names if n.startswith("cw_company_") and n.endswith(("_create", "_delete", "_restricted", "_high_risk"))}
+    assert {"cw_company_create", "cw_company_delete", "cw_company_list_restricted", "cw_company_action_high_risk"} <= names
     assert "cw_search_companies" in names  # the old tools are untouched
 
 

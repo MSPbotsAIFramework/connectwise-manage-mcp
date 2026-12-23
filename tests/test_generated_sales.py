@@ -190,12 +190,15 @@ def test_wrong_ids_are_refused_without_a_request(creds, args):
 # ---- (d) classes and entities that are not registered --------------------------------------------------------------
 
 
-def test_default_registration_has_only_plain_reads(creds):
+SALES_TOOLS = {f"cw_sales_{k}" for k in ("list", "get", "count", "create", "update", "replace", "delete", "action")}
+
+
+def test_default_registration_has_every_class(creds):
     mcp = FastMCP("t")
     D.register(mcp, Settings(), check_grant=lambda _n: True, transport=httpx.MockTransport(Up()))
-    names = {t.name for t in mcp._tool_manager.list_tools() if t.name.startswith("cw_sales_")}
-    assert names == {"cw_sales_list", "cw_sales_get", "cw_sales_count"}
-    assert not {n for n in names if n.endswith(("create", "update", "replace", "delete", "action", "restricted", "search"))}
+    tools = {t.name: t for t in mcp._tool_manager.list_tools() if t.name.startswith("cw_sales_")}
+    assert set(tools) == SALES_TOOLS
+    assert all(t.meta["requiresExplicitGrant"] is True for t in tools.values())
 
 
 def test_no_restricted_class_in_sales():
@@ -211,12 +214,17 @@ def test_withheld_records_are_plain_reads_not_restricted():
         assert any(r["cls"] == "read" for r in ROWS if r["kind"] == kind and r["entity"] == entity), (kind, entity)
 
 
-def test_unregistered_write_tool_is_unknown_by_default(creds):
+@pytest.mark.parametrize("name", sorted(SALES_TOOLS | {"cw_sales_search", "cw_sales_list_restricted", "cw_sales_action_high_risk"}))
+async def test_sales_tools_are_hidden_and_unknown_without_the_header(creds, gate, name):
     mcp = FastMCP("t")
     up = Up()
     D.register(mcp, Settings(), check_grant=lambda _n: True, transport=httpx.MockTransport(up))
-    with pytest.raises(Exception):
-        call(mcp, "cw_sales_delete", entity="quotas", id=1)
+    assert not [n for n in await gate.listed(mcp) if n.startswith("cw_sales_")]
+    listed = await gate.listed(mcp, opened=True)
+    assert (name in listed) == (name in SALES_TOOLS)
+    missing = await gate.called(mcp, "cw_sales_nothing", {"entity": "quotas", "id": 1})
+    got = await gate.called(mcp, name, {"entity": "quotas", "id": 1})
+    assert got.isError and got.content[0].text == missing.content[0].text.replace("cw_sales_nothing", name)
     assert up.seen == []
 
 

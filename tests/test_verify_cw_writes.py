@@ -219,6 +219,13 @@ async def test_write_other_4xx_gives_vendor_reason(row, status):
 
 @pytest.mark.parametrize("row", WRITES, ids=rid)
 async def test_write_success_204_and_json(row):
+    if row.get("tool") == "cw_system_member_token_create":
+        # the new key pair is returned once; an answer without one is reported as unknown, never as done
+        fake, out = await run(row, lambda req: httpx.Response(204))
+        assert len(fake.seen) == 1 and out["retryable"] is False and "Result unknown" in out["message"]
+        fake, out = await run(row, j(201, {"publicKey": "pub9", "privateKey": "priv9"}))
+        assert len(fake.seen) == 1 and out == {"publicKey": "pub9", "privateKey": "priv9"}
+        return
     fake, out = await run(row, lambda req: httpx.Response(204))
     assert len(fake.seen) == 1 and out == {"ok": True}
     fake, out = await run(row, j(201, {"id": 99, "name": "n"}))
@@ -426,7 +433,7 @@ def test_no_tool_mixes_kinds_or_classes():
         if rows[0]["cls"] == "restricted_read":
             assert name.endswith("_restricted"), name
         if rows[0]["cls"] == "high_risk" and rows[0]["kind"] != "delete":
-            assert name.endswith("_high_risk"), name
+            assert name.endswith("_high_risk") or all(r.get("tool") == name for r in rows), name
 
 
 def test_methods_match_kinds():
@@ -502,27 +509,28 @@ def http(monkeypatch):
         yield rpc
 
 
-def test_restricted_write_highrisk_not_listed_even_with_header(http):
-    listed = {t["name"] for t in http("tools/list", headers=OPEN)["result"]["tools"]}
-    hidden = {n for n, rows in TABLE.tools.items() if rows[0]["cls"] != "read"}
-    assert hidden and not (hidden & listed)
-    new = {n for n in listed if n.startswith("cw_") and n in TABLE.tools}
-    assert new and all(TABLE.tools[n][0]["cls"] == "read" for n in new)
+def test_every_class_is_listed_with_the_header_and_none_without(http):
+    listed = {t["name"]: t for t in http("tools/list", headers=OPEN)["result"]["tools"]}
+    assert set(TABLE.tools) <= set(listed)
+    classes = {rows[0]["cls"] for rows in TABLE.tools.values()}
+    assert classes == {"read", "restricted_read", "write", "high_risk"}
+    for n, rows in TABLE.tools.items():
+        assert listed[n]["_meta"][explicit.MARK] is True, n
+        assert (rows[0]["cls"] == "restricted_read") == n.endswith("_restricted"), n
     plain = {t["name"] for t in http("tools/list")["result"]["tools"]}
     assert not (plain & set(TABLE.tools))
     assert len(plain) == 94
+    assert len(set(listed) - set(TABLE.tools)) == 94
 
 
 def test_hidden_tools_call_is_identical_to_missing_tool(http):
-    probe = http("tools/call", {"name": "cw_no_such_tool_zz", "arguments": {"entity": "x"}}, OPEN)
+    probe = http("tools/call", {"name": "cw_no_such_tool_zz", "arguments": {"entity": "x"}})
+    assert probe["result"]["isError"]
     for name, rows in TABLE.tools.items():
-        for hdr in (OPEN, {}):
-            if hdr is OPEN and rows[0]["cls"] == "read":
-                continue
-            args = {"entity": rows[0]["entity"]}
-            got = http("tools/call", {"name": name, "arguments": args}, hdr)
-            exp = json.loads(json.dumps(probe).replace("cw_no_such_tool_zz", name))
-            assert got == exp, (name, bool(hdr), got, exp)
+        args = {"entity": rows[0]["entity"]}
+        got = http("tools/call", {"name": name, "arguments": args})
+        exp = json.loads(json.dumps(probe).replace("cw_no_such_tool_zz", name))
+        assert got == exp, (name, got, exp)
     assert not http.sent
 
 
@@ -544,10 +552,14 @@ def test_header_read_call_works_and_bypass_attempts_fail(http):
     assert all(m == "GET" for m, _ in http.sent)  # the body is not part of a read tool and goes nowhere
     got = http("tools/call", {"name": "cw_company_list", "arguments": {"entity": "companyPickerItems", "id": 1}}, OPEN)
     assert not http.sent or http.sent[0][0] == "GET"
-    # tools/call of a write name with header: unknown, nothing sent
+    # a write tool without the header: unknown, nothing sent
     http.sent.clear()
-    got = http("tools/call", {"name": "cw_company_create", "arguments": {"entity": "companyPickerItems", "body": {"name": "x"}}}, OPEN)
-    assert got["result"]["isError"] and "Unknown tool" in got["result"]["content"][0]["text"] and not http.sent
+    body = {"entity": "companyPickerItems", "body": {"name": "x"}}
+    got = http("tools/call", {"name": "cw_company_create", "arguments": body})
+    assert got["result"]["isError"] and got["result"]["content"][0]["text"] == "Unknown tool: cw_company_create" and not http.sent
+    # with the header it is a real tool, not "Unknown tool" (writes go out through write_once, not the patched request)
+    got = http("tools/call", {"name": "cw_company_create", "arguments": {"entity": "companies", "body": {"name": "x"}}}, OPEN)
+    assert "Unknown tool" not in json.dumps(got), got
 
 
 def test_register_without_check_grant_registers_nothing():
@@ -557,8 +569,8 @@ def test_register_without_check_grant_registers_nothing():
     assert not m._tool_manager.list_tools()
 
 
-def test_served_is_plain_read_only():
-    assert tuple(D.SERVED) == ("read",)
+def test_served_classes():
+    assert tuple(D.SERVED) == ALL
 
 
 async def test_fn_refuses_without_grant():

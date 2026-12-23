@@ -565,22 +565,25 @@ def client_obj():
     return _CL[0]
 
 
-def test_header_lists_only_plain_read_tools_and_marks_them():
+def test_header_lists_every_class_and_marks_them():
     c = client_obj()
     tools = rpc(c, "tools/list", headers={explicit.HEADER: "1"})["result"]["tools"]
-    gen = [t for t in tools if t["name"].startswith("cw_") and t["name"] in tools_for(Up([]))]
-    assert len(gen) > 20
-    served = set(D.Table(GO.OPS, GO.FIELDS, ("read",)).tools)
-    assert {t["name"] for t in gen} == served
+    allgen = set(tools_for(Up([])))
+    gen = [t for t in tools if t["name"] in allgen]
+    served = set(D.Table(GO.OPS, GO.FIELDS, D.SERVED).tools)
+    assert allgen == served and {t["name"] for t in gen} == served
+    assert {t["name"].endswith("_restricted") for t in gen} == {True, False}
     for t in gen:
         assert t["_meta"][explicit.MARK] is True
-        assert t["annotations"]["readOnlyHint"] is True
         assert "[not yet tested with a live account]" in t["description"]
-        assert not t["name"].endswith(("_restricted", "_high_risk"))
-        assert t["name"].rsplit("_", 1)[-1] in ("list", "get", "count", "search", "download")
-    for n in set(tools_for(Up([]))) - served:
-        r = rpc(c, "tools/call", {"name": n, "arguments": {"describe": True}}, headers={explicit.HEADER: "1"})["result"]
-        assert r["isError"] and "Unknown tool" in json.dumps(r), (n, r)
+        kind = t["name"].removesuffix("_restricted").removesuffix("_high_risk").rsplit("_", 1)[-1]
+        if kind in ("list", "get", "count", "search", "download"):
+            assert t["annotations"]["readOnlyHint"] is True, t["name"]
+        else:
+            assert t["annotations"]["readOnlyHint"] is False, t["name"]
+        if t["name"].endswith("_restricted"):
+            assert kind in ("list", "get", "count", "search", "download")
+    assert any(t["name"].endswith("_high_risk") or t["name"].rsplit("_", 1)[-1] == "delete" for t in gen)
 
 
 def test_header_value_other_than_1_does_not_open():
@@ -590,8 +593,8 @@ def test_header_value_other_than_1_does_not_open():
         assert not any(n.startswith("cw_system_list") for n in names), v
 
 
-def test_served_is_read_only():
-    assert tuple(D.SERVED) == ("read",)
+def test_served_classes():
+    assert tuple(D.SERVED) == ("read", "restricted_read", "write", "high_risk")
 
 
 def test_read_tools_send_only_get_or_search_post():

@@ -393,11 +393,27 @@ def names(mcp):
     return {t.name for t in mcp._tool_manager.list_tools()}
 
 
-def test_default_served_has_only_plain_reads(up, creds):
-    mcp = build(up, served=("read",))
+def test_default_served_has_every_class(up, creds):
+    assert D.SERVED == ("read", "restricted_read", "write", "high_risk")
+    mcp = FastMCP("t")
+    D.register(mcp, Settings(), check_grant=lambda _n: True, ops=ROWS, fields=GO.FIELDS, transport=httpx.MockTransport(up))
     got = {n for n in names(mcp) if n.startswith("cw_project_")}
-    assert got == {"cw_project_list", "cw_project_get", "cw_project_count", "cw_project_search"}
-    assert D.SERVED == ("read",)
+    assert got == {f"cw_project_{k}" for k in ("list", "get", "count", "search", "create", "update", "replace", "delete", "action")} | {
+        "cw_project_action_high_risk"}
+
+
+async def test_every_project_tool_is_hidden_and_unknown_without_the_header(up, creds, gate):
+    mcp = build(up)
+    assert await gate.listed(mcp) == {}
+    assert set(await gate.listed(mcp, opened=True)) == names(mcp)
+    missing = await gate.called(mcp, "cw_project_nothing", {"entity": "projects", "id": 1})
+    for n in sorted(names(mcp)):
+        got = await gate.called(mcp, n, {"entity": "projects", "id": 1})
+        assert got.isError and got.content[0].text == missing.content[0].text.replace("cw_project_nothing", n), n
+    for n in ("cw_project_list_restricted", "cw_project_get_restricted"):
+        for opened in (False, True):
+            assert (await gate.called(mcp, n, {"entity": "projects"}, opened=opened)).isError
+    assert up.seen == []
 
 
 async def test_unserved_writes_are_unknown_tools(up, creds):

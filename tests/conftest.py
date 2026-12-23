@@ -55,3 +55,40 @@ def no_backoff(monkeypatch):
         return None
 
     monkeypatch.setattr("connectwise_manage_mcp.api.asyncio.sleep", _sleep)
+
+
+@pytest.fixture
+def gate():
+    """What a request sees through the low-level handlers (where the explicit-tools gate sits), with or without the header."""
+    from types import SimpleNamespace
+
+    from mcp import types
+    from mcp.server.lowlevel.server import request_ctx
+
+    from connectwise_manage_mcp.tools import explicit
+
+    class Gate:
+        @staticmethod
+        def _ctx(opened):
+            headers = {explicit.HEADER: "1"} if opened else {}
+            return request_ctx.set(SimpleNamespace(request=SimpleNamespace(headers=headers)))
+
+        async def listed(self, mcp, opened=False):
+            tok = self._ctx(opened)
+            try:
+                req = types.ListToolsRequest(method="tools/list")
+                res = await mcp._mcp_server.request_handlers[types.ListToolsRequest](req)
+                return {t.name: t for t in res.root.tools}
+            finally:
+                request_ctx.reset(tok)
+
+        async def called(self, mcp, name, args, opened=False):
+            tok = self._ctx(opened)
+            try:
+                req = types.CallToolRequest(method="tools/call", params=types.CallToolRequestParams(name=name, arguments=args))
+                res = await mcp._mcp_server.request_handlers[types.CallToolRequest](req)
+                return res.root
+            finally:
+                request_ctx.reset(tok)
+
+    return Gate()

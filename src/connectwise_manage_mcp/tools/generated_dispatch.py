@@ -50,7 +50,9 @@ _BAD_SEG = re.compile(r"[/\\?#%\x00-\x1f\x7f]")
 _STRING_ARG = re.compile(r"[\x00-\x1f\x7f]")
 
 READ_KINDS = ("list", "get", "count", "search", "download")
-WRITE_KINDS = ("create", "update", "replace", "action", "upload", "delete")
+WRITE_KINDS = ("create", "update", "replace", "action", "upload", "delete", "secret")
+# The one kind whose answer carries a secret in plain text; its rows are the only ones not trimmed by generated.slim.
+SECRET_KIND = "secret"
 
 HELP = {
     "list": "List records of a {m} entity. Nested entities need parent_id (and grandparent_id). Optional: conditions "
@@ -67,6 +69,9 @@ HELP = {
     "action": "Run a {m} action (POST to a sub-path such as merge or bulk). body as the entity needs. Sent once.",
     "upload": "Upload a {m} file. body: {{file: {{filename, content_base64, content_type}}, plus the other form fields}}. "
               "Sent once; max {ul} bytes.",
+    "secret": "Returns a password / secret in plain text: creates a NEW {m} API public/private key pair (POST, a change) and "
+              "returns it once; the private key cannot be recovered after this response, so store it now. "
+              "Needs path_args.memberIdentifier. Sent once.",
     "delete": "Delete a {m} record (DELETE). Needs id. Cannot be undone unless ConnectWise says otherwise. Sent once.",
 }
 SUFFIX_NOTE = {
@@ -105,6 +110,7 @@ SIDE_EFFECTS = {
     ("PUT", "/schedule/entries/{id}"): "May notify the assigned member (notifyResource in the body).",
     ("DELETE", "/schedule/entries/{id}"): _SCHED_DEL,
     ("DELETE", "/schedule/entries/{id}/{notifyResource}"): _SCHED_DEL + " notifyResource=true sends the cancellation mail.",
+    ("POST", "/system/members/{memberIdentifier}/tokens"): "Creates a new API key pair for the member; the private key is shown only in this answer and cannot be recovered.",
     ("POST", "/system/members/{id}/deactivate"): "Deactivates the member; check with the user first.",
 }
 KIND_SIDE_EFFECT = {"replace": "PUT replaces the whole record: fields left out of body are cleared or reset."}
@@ -465,6 +471,8 @@ def _variant(row: dict) -> str:
 
 
 def tool_name(row: dict) -> str:
+    if row.get("tool"):
+        return row["tool"]
     v = _variant(row)
     return f"cw_{row['module'].lower()}_{row['kind']}" + (f"_{v}" if v else "")
 
@@ -822,6 +830,17 @@ def _not_done(row: dict, first: Any) -> None:
                        + (f" Reason: {reason}" if reason else "") + " Nothing was changed; fix the cause and send it again.")
 
 
+_SECRET_KEYS = ("publicKey", "privateKey", "expiration")
+
+
+def _secret_text(data: Any) -> str:
+    """The only answer that keeps key material: the new key pair, untrimmed, never logged."""
+    if not isinstance(data, dict) or not data.get("privateKey"):
+        raise GenError("upstream_error", "Result unknown: ConnectWise answered without a key pair. A new key pair may have been "
+                       "created; check the member's API keys in ConnectWise first; do not run it again before that.", False, None, True)
+    return _dump({k: data[k] for k in _SECRET_KEYS if data.get(k) is not None})
+
+
 async def _write(table: Table, row: dict, args: dict, creds, settings, transport) -> str:
     path = fill_path(row, args)
     query_arg = args.get("query")
@@ -848,6 +867,8 @@ async def _write(table: Table, row: dict, args: dict, creds, settings, transport
     async with GeneratedClient(creds, settings, transport) as c:
         first = await c.write_once(row["method"], path, **kw)
         _not_done(row, first)
+        if row["kind"] == SECRET_KIND:
+            return _secret_text(first)
         after = row.get("after")
         if not after:
             return _multi_status(first, module) or _record_text(first, module)
@@ -891,7 +912,7 @@ _EXTRA = {
     "count": ("conditions",),
     "search": ("body",),
     "download": (),
-    "create": ("body",), "update": ("body",), "replace": ("body",), "action": ("body",), "upload": ("body",), "delete": ("body",),
+    "create": ("body",), "update": ("body",), "replace": ("body",), "action": ("body",), "upload": ("body",), "delete": ("body",), "secret": (),
 }
 
 
@@ -909,7 +930,7 @@ def _annotations(rows: list[dict]) -> ToolAnnotations:
         return ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=True)
     return ToolAnnotations(
         readOnlyHint=False,
-        destructiveHint=kind in ("update", "replace", "delete") or rows[0]["cls"] == "high_risk",
+        destructiveHint=kind in ("update", "replace", "delete") or (rows[0]["cls"] == "high_risk" and kind != SECRET_KIND),
         idempotentHint=kind in ("replace", "delete"),
         openWorldHint=True,
     )

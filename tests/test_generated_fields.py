@@ -34,7 +34,7 @@ def _module_tables():
 
 
 def test_modules_found():
-    assert len(MODULES) == 12
+    assert len(MODULES) == 13 and "zz_manual" in MODULES  # 12 modules plus the hand-written rows
 
 
 @pytest.mark.parametrize("name", GLOBAL)

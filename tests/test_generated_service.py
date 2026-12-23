@@ -403,16 +403,26 @@ def test_invalid_write_arguments_send_nothing(env):
 # (d) non-registered classes ------------------------------------------------------------------------------------------
 
 
-def test_default_registration_has_no_write_restricted_or_high_risk_tools(creds):
+SERVICE_TOOLS = {"cw_service_" + k for k in ("list", "get", "count", "search", "download", "create", "update", "replace", "action",
+                                              "delete", "list_restricted", "get_restricted", "action_high_risk")}
+
+
+def test_default_registration_has_every_class(creds):
     e = Env(served=G.SERVED)
-    names = {t.name for t in e.mcp._tool_manager.list_tools()}
-    assert names and all(n.startswith("cw_service_") for n in names)
-    for kind in ("create", "update", "replace", "action", "delete", "upload"):
-        assert not [n for n in names if f"_{kind}" in n], kind
-    assert not [n for n in names if n.endswith(("_restricted", "_high_risk"))]
-    for bad in ("cw_service_create", "cw_service_delete", "cw_service_list_restricted", "cw_service_action_high_risk"):
-        with pytest.raises(Exception):
-            e.call(bad, entity="boards")
+    assert G.SERVED == ALL
+    tools = {t.name: t for t in e.mcp._tool_manager.list_tools()}
+    assert set(tools) == SERVICE_TOOLS
+    assert all(t.meta["requiresExplicitGrant"] is True for t in tools.values())
+
+
+async def test_default_registration_is_hidden_and_unknown_without_the_header(creds, gate):
+    e = Env(served=G.SERVED)
+    assert await gate.listed(e.mcp) == {}
+    assert set(await gate.listed(e.mcp, opened=True)) == SERVICE_TOOLS
+    missing = await gate.called(e.mcp, "cw_service_nothing", {"entity": "boards"})
+    for name in sorted(SERVICE_TOOLS | {"cw_service_upload", "cw_service_delete_high_risk"}):
+        got = await gate.called(e.mcp, name, {"entity": "boards"})
+        assert got.isError and got.content[0].text == missing.content[0].text.replace("cw_service_nothing", name), name
     assert e.seen == []
 
 

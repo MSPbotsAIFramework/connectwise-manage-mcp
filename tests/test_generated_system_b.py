@@ -517,25 +517,45 @@ def listed(served):
     return {t.name for t in m._tool_manager.list_tools()}
 
 
-def test_default_serves_only_plain_reads():
+def test_default_serves_every_class_and_gates_them():
+    assert D.SERVED == ALL
     names = listed(D.SERVED)
-    assert "cw_system_list" in names and "cw_system_get" in names
-    assert not [n for n in names if n.endswith(("_restricted", "_high_risk", "_create", "_update", "_replace", "_delete",
-                                                  "_action", "_upload"))]
+    assert names == listed(ALL) and "cw_system_list" in names and "cw_system_get" in names
+    for suffix in ("_restricted", "_high_risk", "_create", "_update", "_replace", "_delete", "_action", "_upload"):
+        assert [n for n in names if n.endswith(suffix)], suffix
+    m = FastMCP("t")
+    D.register(m, Settings(), check_grant=lambda _n: True)
+    assert all(t.meta["requiresExplicitGrant"] is True for t in m._tool_manager.list_tools())
 
 
-def test_restricted_entities_are_absent_from_every_default_tool():
+async def test_default_tools_are_hidden_and_unknown_without_the_header(gate):
+    m = FastMCP("t")
+    D.register(m, Settings(), check_grant=lambda _n: True)
+    names = {t.name for t in m._tool_manager.list_tools()}
+    assert await gate.listed(m) == {}
+    assert set(await gate.listed(m, opened=True)) == names
+    missing = await gate.called(m, "cw_system_nothing", {"entity": "reports"})
+    for name in sorted(names):
+        got = await gate.called(m, name, {"entity": "reports"})
+        assert got.isError and got.content[0].text == missing.content[0].text.replace("cw_system_nothing", name), name
+
+
+def test_restricted_entities_are_absent_from_every_non_restricted_tool():
     t = D.Table(GO.OPS, GO.FIELDS, D.SERVED)
     for name in t.tools:
+        if name.endswith("_restricted"):
+            continue
         ents = {e.lower() for e in t.entities(name)}
-        for hidden in ("reports/count", "standardreport", "workflows/testdraft", "ssoconfigurations/registertoken",
-                       "office365/emailsetups/getemails"):
-            assert hidden not in ents, (name, hidden)
+        hidden = ["reports/count", "standardreport", "workflows/testdraft", "office365/emailsetups/getemails"]
+        if name != "cw_system_action_high_risk":  # registerToken is a high-risk action, not a restricted read
+            hidden.append("ssoconfigurations/registertoken")
+        for h in hidden:
+            assert h not in ents, (name, h)
         assert not [e for e in ents if e.endswith("/test") and e.startswith("workflows")], name
-    plain = t.entities("cw_system_get")
-    assert "reports" not in [e.lower() for e in plain] or True  # reports/{reportName} (get) is restricted
+    assert "ssoconfigurations/registertoken" in {e.lower() for e in t.entities("cw_system_action_high_risk")}
     assert not any(r["module"] == "System" and r["entity"].lower() == "reports" and r["kind"] == "get"
-                   for rows in t.tools.values() for r in rows)
+                   for name, rows in t.tools.items() if not name.endswith("_restricted") for r in rows)
+    assert "reports" in [e.lower() for e in t.entities("cw_system_get_restricted")]
 
 
 def test_default_tools_refuse_restricted_entities(up, creds):
@@ -568,8 +588,9 @@ def test_default_tools_refuse_restricted_entities(up, creds):
     ("cw_system_search_restricted", dict(entity="standardreport", id=1)),
 ])
 def test_restricted_tools_exist_only_when_restricted_class_is_served(up, creds, tool, args):
-    assert tool not in listed(D.SERVED)
+    assert tool in listed(D.SERVED)
     assert tool not in listed(("read", "write", "high_risk"))
+    assert tool not in listed(("read",))
     assert tool in listed(ALL)
 
 

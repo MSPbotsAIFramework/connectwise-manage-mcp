@@ -612,25 +612,40 @@ def test_delete_tool_is_annotated_destructive_and_not_read_only(mcp):
 # ---- (d) non-registered classes, gating -----------------------------------------------------------------------------
 
 
-def test_default_served_registers_only_plain_reads_and_gates_them():
+ALL_TOOLS = {f"cw_procurement_{k}" for k in ("list", "get", "count", "search", "create", "update", "replace", "action", "delete")}
+
+
+def test_default_served_registers_every_class_and_gates_them():
     mcp = FastMCP("t")
     D.register(mcp, Settings(), check_grant=lambda _n: True, ops=ROWS, fields=GO.FIELDS, transport=httpx.MockTransport(_upstream))
+    assert D.SERVED == ("read", "restricted_read", "write", "high_risk")
     names = {t.name for t in mcp._tool_manager.list_tools()}
-    assert names == {"cw_procurement_list", "cw_procurement_get", "cw_procurement_count", "cw_procurement_search"}
+    assert names == ALL_TOOLS
     for t in mcp._tool_manager.list_tools():
         assert t.meta["requiresExplicitGrant"] is True and t.description.endswith(MARK)
 
 
-@pytest.mark.parametrize("name", ["cw_procurement_create", "cw_procurement_update", "cw_procurement_replace",
-                                  "cw_procurement_action", "cw_procurement_delete", "cw_procurement_delete_high_risk",
-                                  "cw_procurement_list_restricted", "cw_procurement_get_restricted", "cw_procurement_upload",
-                                  "cw_procurement_download", "cw_procurement_action_high_risk"])
-def test_unserved_classes_are_absent_by_default(name, creds):
+@pytest.mark.parametrize("name", sorted(ALL_TOOLS))
+async def test_every_tool_is_unlisted_and_unknown_without_the_header(name, gate, creds):
+    mcp = FastMCP("t")
+    D.register(mcp, Settings(), check_grant=lambda _n: True, ops=ROWS, fields=GO.FIELDS, transport=httpx.MockTransport(_upstream))
+    assert await gate.listed(mcp) == {}
+    assert name in await gate.listed(mcp, opened=True)
+    missing = await gate.called(mcp, "cw_procurement_nothing", {"entity": "rmaTags", "id": 1})
+    got = await gate.called(mcp, name, {"entity": "rmaTags", "id": 1})
+    assert got.isError and got.content[0].text == missing.content[0].text.replace("cw_procurement_nothing", name)
+    assert STATE["seen"] == []
+
+
+@pytest.mark.parametrize("name", ["cw_procurement_delete_high_risk", "cw_procurement_list_restricted", "cw_procurement_get_restricted",
+                                  "cw_procurement_upload", "cw_procurement_download", "cw_procurement_action_high_risk"])
+async def test_tools_that_do_not_exist_are_unknown_even_with_the_header(name, gate, creds):
     mcp = FastMCP("t")
     D.register(mcp, Settings(), check_grant=lambda _n: True, ops=ROWS, fields=GO.FIELDS, transport=httpx.MockTransport(_upstream))
     assert name not in {t.name for t in mcp._tool_manager.list_tools()}
-    with pytest.raises(Exception):
-        call(mcp, name, entity="rmaTags", id=1)
+    for opened in (False, True):
+        got = await gate.called(mcp, name, {"entity": "rmaTags", "id": 1}, opened=opened)
+        assert got.isError and "Unknown tool" in got.content[0].text
     assert STATE["seen"] == []
 
 
