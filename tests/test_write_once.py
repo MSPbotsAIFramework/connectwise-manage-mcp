@@ -139,3 +139,22 @@ async def test_empty_answer_to_a_post_or_patch_is_unknown_not_success(content, s
         with pytest.raises(api.ApiError) as e:
             await api.CWClient.request(c, method, "/x", body={})
         assert "may already have been carried out" in e.value.message and e.value.retryable is False
+
+
+@pytest.mark.parametrize("content,status,ok", [(b"", 200, False), (b"null", 200, False), (b"", 204, True)])
+async def test_old_delete_empty_200_is_unknown_204_is_success(content, status, ok):
+    import httpx
+    import connectwise_manage_mcp.api as api
+
+    c = object.__new__(api.CWClient)
+
+    async def fake_send(*a, **k):
+        return httpx.Response(status, content=content)
+
+    c.send = fake_send
+    if ok:
+        assert await api.CWClient.request(c, "DELETE", "/x") is None
+    else:
+        with pytest.raises(api.ApiError) as e:
+            await api.CWClient.request(c, "DELETE", "/x")
+        assert "may already have been carried out" in e.value.message and e.value.retryable is False

@@ -275,13 +275,13 @@ class CWClient:
     async def request(self, method: str, path: str, **kwargs: Any) -> Any:
         response = await self.send(method, path, **kwargs)
         if method.upper() not in ("GET", "HEAD") and (response.status_code == 204 or not response.content.strip()) \
-                and not (method.upper() == "DELETE" and response.status_code in (200, 204)):
+                and not (method.upper() == "DELETE" and response.status_code == 204):
             raise unclear("ConnectWise returned an empty answer to a change", response.status_code)
         if response.status_code == 204 or not response.content:
             return None
         try:
             data = response.json()
-            if data is None and method.upper() not in ("GET", "HEAD") and method.upper() != "DELETE":
+            if data is None and method.upper() not in ("GET", "HEAD"):
                 raise unclear("ConnectWise returned an empty answer to a change", response.status_code)
             return data
         except ValueError as exc:

@@ -376,7 +376,18 @@ def _check_body(row: dict, body: Any) -> Any:
                   "object": "body must be a JSON object.", "any": "body must be a JSON object or list."}[shape])
 
 
+def _own_search_body(row: dict) -> bool:
+    """A search-class row whose body is its own record (bundles/count, resolveurl, invoicegrouping/count, workflows/testDraft)."""
+    desc = (row["body"] or {}).get("desc", "")
+    return row["body"] is not None and desc.startswith("JSON object with fields:") and "conditions" not in desc
+
+
 def _check_search_body(row: dict, body: Any, allowed_for) -> dict:
+    if _own_search_body(row):
+        checked = _check_body(row, body)
+        if checked is not None:
+            _refuse_withheld_body(checked, row["module"], _body_shape(row))
+        return checked or {}
     if body is None:
         return {}
     if not isinstance(body, dict):
