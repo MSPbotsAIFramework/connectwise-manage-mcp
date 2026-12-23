@@ -122,3 +122,20 @@ async def test_get_timeout_retries(monkeypatch):
     async with client:
         assert await client.get("/x") == []
     assert seen["GET"] == 2
+
+
+@pytest.mark.parametrize("content,status", [(b"", 200), (b"null", 200), (b"", 204), (b"  ", 200)])
+async def test_empty_answer_to_a_post_or_patch_is_unknown_not_success(content, status):
+    import httpx
+    from connectwise_manage_mcp.api import ApiError, CWClient  # noqa: F401
+    import connectwise_manage_mcp.api as api
+    for method in ("POST", "PATCH", "PUT"):
+        class R:
+            status_code = status
+        c = object.__new__(api.CWClient)
+        async def fake_send(*a, **k):
+            return httpx.Response(status, content=content)
+        c.send = fake_send
+        with pytest.raises(api.ApiError) as e:
+            await api.CWClient.request(c, method, "/x", body={})
+        assert "may already have been carried out" in e.value.message and e.value.retryable is False

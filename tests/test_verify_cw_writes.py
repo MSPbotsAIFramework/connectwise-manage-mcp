@@ -665,13 +665,14 @@ async def test_old_send_write_success_variants():
         assert await client.delete("/x") is None
 
 
-async def test_old_write_empty_200_observation():
-    """Observation: an old tool's POST answered 200 with an empty body counts as success (request() returns None)."""
+async def test_old_write_empty_200_is_unknown_outcome():
+    """An old tool's POST answered 200 with an empty body may have run: say so, not retryable."""
     client, seen = make(lambda r: httpx.Response(200))
     async with client:
-        res = await client.post("/x", {})
+        with pytest.raises(ApiError) as e:
+            await client.post("/x", {})
     assert seen["POST"] == 1
-    assert res is None
+    assert "may already have been carried out" in e.value.message and e.value.retryable is False
 
 
 async def test_old_tool_end_to_end_write_once(monkeypatch):
