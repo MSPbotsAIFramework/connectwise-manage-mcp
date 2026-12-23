@@ -24,6 +24,7 @@ from .tools import (
     tickets,
     time_entries,
 )
+from .tools import explicit, generated_dispatch
 from .tools._common import NamedFastMCP
 
 INSTRUCTIONS = (
@@ -51,7 +52,7 @@ MODULES = (
 )
 
 
-def create_mcp(settings: Settings) -> FastMCP:
+def create_mcp(settings: Settings, check_grant=None) -> FastMCP:
     mcp = NamedFastMCP(
         name="connectwise-manage-mcp",
         instructions=INSTRUCTIONS,
@@ -63,11 +64,12 @@ def create_mcp(settings: Settings) -> FastMCP:
     )
     for module in MODULES:
         module.register(mcp, settings)
+    generated_dispatch.register(mcp, settings, check_grant=check_grant)
     return mcp
 
 
 def create_app(settings: Settings) -> Starlette:
-    mcp = create_mcp(settings)
+    mcp = create_mcp(settings, check_grant=explicit.opened)
     mcp_app = mcp.streamable_http_app()
 
     async def health(_: Request) -> JSONResponse:

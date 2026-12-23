@@ -135,10 +135,11 @@ def _error_detail(response: httpx.Response) -> str:
         parts.append(str(body["code"]))
     if body.get("message"):
         parts.append(str(body["message"]))
-    for err in (body.get("errors") or [])[:5]:
+    errors = body.get("errors")
+    for err in (errors[:5] if isinstance(errors, list) else []):
         if isinstance(err, dict):
             text = err.get("message") or err.get("code")
-            if err.get("field"):
+            if text and err.get("field"):
                 text = f"{err['field']}: {text}"
             if text:
                 parts.append(str(text))
