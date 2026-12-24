@@ -21,7 +21,7 @@ from connectwise_manage_mcp.tools import generated_ops as GO
 # HEAD is the baseline of the tools in use. 6e72561 is the older commit named in the task: the write-once
 # commits on top of it changed only the text of the tools listed in CHANGED_SINCE_6E72561.
 BASELINES = ("HEAD", "6e72561")
-CHANGED_SINCE_6E72561 = {"cw_update_ticket_configurations"}
+CHANGED_SINCE_6E72561: set = set()  # old tools are exactly as in 6e72561
 OLD_TOOLS = 94
 OPEN = {explicit.HEADER: "1"}
 CW = {

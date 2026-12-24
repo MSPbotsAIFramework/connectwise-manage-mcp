@@ -5,7 +5,7 @@ from typing import Any
 
 import httpx
 
-from ..api import NOT_SENT, ApiError, CWClient, _error_detail, _status_to_error
+from ..api import NOT_SENT, ApiError, CWClient, _status_to_error
 from ..config import Settings
 from ..credentials import Credentials
 
@@ -31,6 +31,30 @@ def _redact(text: str, secrets: tuple[str, ...]) -> str:
         if secret:
             text = text.replace(secret, "[redacted]")
     return text
+
+
+def _error_detail(response: httpx.Response) -> str:
+    """Error text from a ConnectWise error body; tolerates odd shapes (errors not a list, entries without text)."""
+    try:
+        body = response.json()
+    except ValueError:
+        return ""
+    if not isinstance(body, dict):
+        return ""
+    parts = []
+    if body.get("code"):
+        parts.append(str(body["code"]))
+    if body.get("message"):
+        parts.append(str(body["message"]))
+    errors = body.get("errors")
+    for err in errors[:5] if isinstance(errors, list) else []:
+        if isinstance(err, dict):
+            text = err.get("message") or err.get("code")
+            if text and err.get("field"):
+                text = f"{err['field']}: {text}"
+            if text:
+                parts.append(str(text))
+    return "; ".join(parts)[:600]
 
 
 def _refusal(response: httpx.Response, secrets: tuple[str, ...] = (), read: bool = False) -> GenError:

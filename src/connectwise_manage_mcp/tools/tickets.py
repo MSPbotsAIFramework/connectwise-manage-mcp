@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 from mcp.server.fastmcp import FastMCP
 from pydantic import BaseModel, Field
 
-from ..api import ApiError, CWClient, unclear
+from ..api import ApiError, CWClient
 from ..config import Settings
 from ._common import (
     CREATE,
@@ -408,12 +408,9 @@ def register(mcp: FastMCP, settings: Settings) -> None:
     @mcp.tool(
         name="cw_update_ticket_configurations",
         description=(
-            "Add or remove configuration associations on a service ticket. Operations run in order, no rollback. "
-            "Each result has executed, outcome (done, not_executed, unknown, skipped) and retryable. Stops at the "
-            "first rate limit (429, not executed) or unknown outcome (may have run: check with "
-            "cw_get_ticket_configurations); the rest are skipped. "
-            "Also returns completed, unknown, notRun (to resend), next. "
-            "Other refusals do not stop the run; failed > 0 if any op did not succeed."
+            "Add or remove configuration associations on a service ticket. Operations run in order; removing an "
+            "association leaves the configuration intact. Continues after individual failures without rollback "
+            "and returns each operation's outcome, with failed > 0 if any failed."
         ),
         annotations=DESTRUCTIVE,
         structured_output=False,
@@ -427,72 +424,25 @@ def register(mcp: FastMCP, settings: Settings) -> None:
     ) -> str:
         async def handler(client: CWClient):
             ticket = seg(id)
-            results: list[dict[str, Any]] = []
-            stopped = False
+            results = []
             for change in operations:
-                config = int(seg(change.configurationId))
-                entry: dict[str, Any] = {"action": change.action, "configurationId": config}
-                if stopped:
-                    results.append({**entry, "success": False, "executed": False, "outcome": "skipped"})
-                    continue
-                # client.changed is call-wide; judge each operation on its own.
-                client.changed = False
+                config = seg(change.configurationId)
                 try:
                     if change.action == "add":
-                        answer = await client.post(f"/service/tickets/{ticket}/configurations", {"id": config})
-                        if not answer:
-                            raise unclear("ConnectWise returned an empty answer")
+                        await client.post(f"/service/tickets/{ticket}/configurations", {"id": int(config)})
                     else:
                         await client.delete(f"/service/tickets/{ticket}/configurations/{config}")
-                    results.append({**entry, "success": True, "executed": True, "outcome": "done"})
+                    results.append({"action": change.action, "configurationId": int(config), "success": True})
                 except ApiError as exc:
-                    maybe_ran = client.changed or exc.message.startswith("Result unknown")
-                    error = {"code": exc.code, "message": exc.message}
-                    if maybe_ran:
-                        results.append(
-                            {**entry, "success": False, "executed": False, "outcome": "unknown",
-                             "retryable": False, "error": error}
-                        )
-                        stopped = True
-                    else:
-                        results.append(
-                            {**entry, "success": False, "executed": False, "outcome": "not_executed",
-                             "retryable": exc.retryable, "error": error}
-                        )
-                        stopped = exc.retryable
+                    results.append(
+                        {
+                            "action": change.action,
+                            "configurationId": int(config),
+                            "success": False,
+                            "error": {"code": exc.code, "message": exc.message},
+                        }
+                    )
             failed = sum(1 for r in results if not r["success"])
-
-            def brief(*states: str, retryable: bool | None = None) -> list[dict[str, Any]]:
-                return [
-                    {"action": r["action"], "configurationId": r["configurationId"]}
-                    for r in results
-                    if r["outcome"] in states and (retryable is None or r.get("retryable") == retryable)
-                ]
-
-            retry = brief("not_executed", retryable=True)
-            unknown, not_run = brief("unknown"), retry + brief("skipped")
-            out: dict[str, Any] = {
-                "ticketId": int(ticket),
-                "results": results,
-                "succeeded": len(results) - failed,
-                "failed": failed,
-                "completed": brief("done"),
-                "unknown": unknown,
-                "notRun": not_run,
-            }
-            if unknown:
-                out["next"] = (
-                    "Operation may already have been carried out. Check the current associations with "
-                    "cw_get_ticket_configurations first, then resend only what is still missing, "
-                    "together with the notRun operations."
-                )
-            elif retry:
-                out["next"] = (
-                    "Rate limited, not executed. Wait a moment, then resend the notRun operations "
-                    "(the rate-limited one and those after it); the completed ones need no repeat."
-                )
-            elif not_run:
-                out["next"] = "Resend the notRun operations; the completed ones need no repeat."
-            return out
+            return {"ticketId": int(ticket), "results": results, "succeeded": len(results) - failed, "failed": failed}
 
         return await run(settings, handler)
