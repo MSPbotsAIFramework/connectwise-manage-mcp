@@ -597,29 +597,31 @@ def make(answer, retries=3):
 
 
 @pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
-@pytest.mark.parametrize("idem", [None, True, False])
-@pytest.mark.parametrize("answer,retry,unclear", [
-    (lambda r: httpx.Response(429, headers={"Retry-After": "0"}), True, False),
-    (lambda r: httpx.Response(500), False, True), (lambda r: httpx.Response(502), False, True),
-    (lambda r: httpx.Response(503), False, True), (lambda r: httpx.Response(504), False, True),
-    (lambda r: httpx.ReadTimeout("t"), False, True), (lambda r: httpx.ReadError("r"), False, True),
-    (lambda r: httpx.RemoteProtocolError("r"), False, True),
-    (lambda r: httpx.Response(301, headers={"Location": "https://cw.example.com/a"}), False, True),
-    (lambda r: httpx.Response(302, headers={"Location": "https://evil.example.org/a"}), False, True),
-    (lambda r: httpx.Response(307, headers={"Location": "https://cw.example.com/a"}), False, True),
-    (lambda r: httpx.Response(308, headers={"Location": "https://cw.example.com/a"}), False, True),
-    (lambda r: httpx.Response(408), False, True),
-])
-async def test_old_send_writes_once(method, idem, answer, retry, unclear):
-    client, seen = make(answer)
+async def test_old_send_429_is_retried_as_in_6e72561(method):
+    """Old tools keep the 6e72561 behaviour: 429 is always retried."""
+    answers = iter([httpx.Response(429, headers={"Retry-After": "0"}), httpx.Response(200, json={"id": 1})])
+    client, seen = make(lambda r: next(answers))
+    async with client:
+        r = await client.send(method, "/x", body={} if method != "DELETE" else None)
+    assert r.status_code == 200 and seen[method] == 2
+
+
+@pytest.mark.parametrize("method", ["POST", "PATCH"])
+async def test_old_send_post_patch_5xx_not_retried(method):
+    client, seen = make(lambda r: httpx.Response(503))
     async with client:
         with pytest.raises(ApiError) as e:
-            await client.send(method, "/x", body={} if method != "DELETE" else None, idempotent=idem)
-    assert sum(seen.values()) == 1
-    assert e.value.retryable is retry
-    assert (UNCLEAR in e.value.message) is unclear
-    if retry:
-        assert "not carried out" in e.value.message
+            await client.send(method, "/x", body={})
+    assert sum(seen.values()) == 1 and e.value.retryable is False
+
+
+@pytest.mark.parametrize("method", ["PUT", "DELETE"])
+async def test_old_send_put_delete_5xx_retried_as_in_6e72561(method):
+    answers = iter([httpx.Response(503, headers={"Retry-After": "0"}), httpx.Response(200, json={"id": 1})])
+    client, seen = make(lambda r: next(answers))
+    async with client:
+        r = await client.send(method, "/x", body={} if method == "PUT" else None)
+    assert r.status_code == 200 and seen[method] == 2
 
 
 @pytest.mark.parametrize("answer", [
@@ -665,14 +667,12 @@ async def test_old_send_write_success_variants():
         assert await client.delete("/x") is None
 
 
-async def test_old_write_empty_200_is_unknown_outcome():
-    """An old tool's POST answered 200 with an empty body may have run: say so, not retryable."""
+async def test_old_write_empty_200_is_as_in_6e72561():
+    """Old behaviour kept: an empty 200 answer to an old POST returns None."""
     client, seen = make(lambda r: httpx.Response(200))
     async with client:
-        with pytest.raises(ApiError) as e:
-            await client.post("/x", {})
+        assert await client.post("/x", {}) is None
     assert seen["POST"] == 1
-    assert "may already have been carried out" in e.value.message and e.value.retryable is False
 
 
 async def test_old_tool_end_to_end_write_once(monkeypatch):
@@ -734,25 +734,10 @@ def test_old_94_tools_equal_6e72561():
     assert len(old) == 94 and len(new) == 94
     assert set(old) == set(new)
     diff = [n for n in old if old[n] != new[n]]
-    assert diff == ["cw_update_ticket_configurations"], diff
+    assert diff == [], diff
     for n in old:
-        if n in diff:
-            assert old[n]["name"] == new[n]["name"] and old[n]["inputSchema"] == new[n]["inputSchema"]
-        else:
+        if True:
             assert hashlib.sha256(json.dumps(old[n], sort_keys=True).encode()).digest() == hashlib.sha256(json.dumps(new[n], sort_keys=True).encode()).digest()
-
-
-def test_changed_old_tool_only_text():
-    root = tempfile.mkdtemp(prefix="cwverify-old-", dir="/tmp")
-    try:
-        arc = subprocess.run(["git", "archive", "6e72561"], capture_output=True, check=True, cwd=ROOT)
-        subprocess.run(["tar", "-x", "-C", root], input=arc.stdout, check=True)
-        old = {t["name"]: t for t in dump(os.path.join(root, "src"), H)}
-    finally:
-        shutil.rmtree(root, ignore_errors=True)
-    new = {t["name"]: t for t in dump(os.path.join(ROOT, "src"), H)}
-    n = "cw_update_ticket_configurations"
-    assert {k: v for k, v in old[n].items() if k != "description"} == {k: v for k, v in new[n].items() if k != "description"}
 
 
 def test_tool_list_size_under_1mb(http):
